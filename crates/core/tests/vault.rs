@@ -22,7 +22,9 @@ fn put(p: &Path, s: impl AsRef<[u8]>) {
 impl T {
     fn new(live: bool) -> T {
         std::env::set_var("NEURALIS_NO_TRASH", "1");
-        let dir = tempfile::tempdir().unwrap();
+        // The app stores full paths, and TEMP can be a short one such as RUNNER~1.
+        let tmp = neuralis_core::vault::strip_unc(std::env::temp_dir().canonicalize().unwrap());
+        let dir = tempfile::tempdir_in(tmp).unwrap();
         let app = App::open(&dir.path().join("home"), live).unwrap();
         let t = T { dir, app };
         // The way people type it: a trailing separator must not matter.
