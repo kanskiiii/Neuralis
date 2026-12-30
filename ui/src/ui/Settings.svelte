@@ -5,7 +5,7 @@
   import { on, openUrl, pick, rpc, win, desktop } from '../lib/api'
   import { ACTIONS, combo, keyOf } from '../lib/keys'
   import { QUALITY, qualityOf } from '../lib/looks.svelte'
-  import { ask, flush, getAt, graph, loadOverview, prompt, run, set, setAt, st, toast, look, engine } from '../lib/state.svelte'
+  import { ask, flush, settle, getAt, graph, loadOverview, prompt, run, set, setAt, st, toast, look, engine } from '../lib/state.svelte'
   import { EFFORT, efforts, isLocal, KNOWN, LEVELS, nice, PROVIDER } from '../lib/ai'
   import { base, date, num, size, time, when } from '../lib/format'
   import { check, HOME, install, up } from '../lib/update.svelte'
@@ -59,7 +59,7 @@
     busy = l.key
     const r = await run('storage.move', { key: l.key, path: p[0] })
     busy = ''
-    if (r?.restart) toast('Restart Neuralis to finish the move', 'info', { label: 'Restart', run: async () => { await flush(); void win('restart') } })
+    if (r?.restart) toast('Restart Neuralis to finish the move', 'info', { label: 'Restart', run: async () => { if (await settle()) void win('restart') } })
     else if (r) toast(r.kept ? `Moved. The old folder is still at ${r.kept}.` : 'Moved', 'ok')
     st.info = await rpc('app.state')
     void refresh('storage')

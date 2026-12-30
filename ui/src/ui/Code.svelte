@@ -3,7 +3,7 @@
   import { FolderOpen, Plus, ChevronRight, File, Folder, GitBranch, X, RefreshCw, ArrowUpFromLine, ArrowDownToLine, SquareTerminal, Trash2, Minus, MessagesSquare } from '@lucide/svelte'
   import { onMount } from 'svelte'
   import { on, pick, rpc } from '../lib/api'
-  import { ask, run, set, st, toast } from '../lib/state.svelte'
+  import { ask, run, set, st, toast, unsaved } from '../lib/state.svelte'
   import { PROVIDER } from '../lib/ai'
   import { base, when, num } from '../lib/format'
   import Chat from './Chat.svelte'
@@ -43,6 +43,7 @@
     cur = p
   }
   async function showDiff(p: string, staged: boolean) { const r = await run('git.diff', { dir, file: p, staged }); if (!r) return; const k = `${p} (changes)`; tabs = tabs.filter((t) => t.path !== k); tabs.push({ path: k, text: '', hash: '', dirty: false, diff: r.diff }); cur = k }
+  $effect(() => { const all = async () => !tabs.some((t) => t.dirty); unsaved.add(all); return () => void unsaved.delete(all) })
   async function save() {
     const t = tab
     if (!t || t.diff !== undefined || !t.dirty) return

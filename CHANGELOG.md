@@ -2,6 +2,13 @@
 
 The part under a version number is shown in the app and on GitHub when that version is released.
 
+## 1.2.1
+
+- The last words you type are saved even if you close the window at once. Before, up to 0.7 seconds of typing could be lost
+- If something could not be saved, Neuralis asks before it closes, restarts or updates. This also covers code files you have not saved yet
+- If another program changes a note while you write in it, and you then leave the note, your version is kept as a copy beside it
+- Coming from 1.1.0, you also get everything from 1.2.0: every light is one of your files, an interface of glass, a new Wormhole, new charts and backgrounds, and real switches for the AI model and effort
+
 ## 1.2.0
 
 Every light is one of your files, and the whole interface is glass.

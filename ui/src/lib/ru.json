@@ -1,5 +1,7 @@
 {
  "ui": {
+  "Your version was kept as a copy beside the note": "Ваша версия сохранена копией рядом с заметкой",
+  "Some of your changes are not saved yet. If you close now, they are lost.": "Часть изменений ещё не сохранена. Если закрыть сейчас, они пропадут.",
   "Neuralis could not start": "Не удалось запустить Neuralis",
   "Opening your vault": "Открываем хранилище",
   "Your brain grows from your documents": "Мозг растёт из ваших документов",

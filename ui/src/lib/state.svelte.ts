@@ -107,6 +107,14 @@ export async function flush() {
   pending = {}
   await run('settings.set', { patch: p })
 }
+/** What has to be on the disk before the window goes. Each answers whether all of it is. */
+export const unsaved = new Set<() => Promise<boolean>>()
+/** Writes everything that waits. When something could not be saved, the user decides. */
+export async function settle() {
+  const all = await Promise.all([...unsaved].map((f) => f().catch(() => false)))
+  await flush()
+  return all.every(Boolean) || ask('Close without saving?', 'Some of your changes are not saved yet. If you close now, they are lost.', 'Close', true)
+}
 export const setAt = (path: string, v: any) => set(path.split('.').reduceRight((acc: any, k) => ({ [k]: acc }), v))
 export const getAt = (path: string) => path.split('.').reduce((o: any, k) => o?.[k], st.s)
 export function look() {

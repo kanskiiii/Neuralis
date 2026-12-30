@@ -3,12 +3,16 @@
 use neuralis_core::{config, http, rpc, App};
 use serde_json::{json, Value};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
-use tauri::{ipc::Response, Emitter, Manager, State, WebviewWindow};
+use std::time::Duration;
+use tauri::{ipc::Response, Emitter, Manager, State, WebviewWindow, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_updater::UpdaterExt;
 
 type Core = Arc<App>;
+/// Set when the page answers that it is saving before the window closes.
+static SAVING: AtomicBool = AtomicBool::new(false);
 
 #[tauri::command]
 async fn rpc(core: State<'_, Core>, cmd: String, args: Value) -> Result<Response, String> {
@@ -53,6 +57,8 @@ fn window(w: WebviewWindow, act: &str) -> Result<bool, String> {
     let e = |e: tauri::Error| e.to_string();
     match act {
         "close" => w.close().map_err(e)?,
+        "wait" => SAVING.store(true, Relaxed),
+        "leave" => return w.destroy().map(|_| false).map_err(e),
         "minimize" => w.minimize().map_err(e)?,
         "maximize" => if w.is_maximized().map_err(e)? {
             w.unmaximize()
@@ -172,6 +178,21 @@ fn main() {
                     out.respond(r);
                 }
             });
+        })
+        .on_window_event(|w, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                // The page writes the last words first. If it does not answer, the window closes anyway.
+                api.prevent_close();
+                SAVING.store(false, Relaxed);
+                let _ = w.emit("neuralis", json!(["leave", null]));
+                let w = w.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(2));
+                    if !SAVING.load(Relaxed) {
+                        let _ = w.destroy();
+                    }
+                });
+            }
         })
         .invoke_handler(tauri::generate_handler![
             rpc,

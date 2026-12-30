@@ -1,7 +1,7 @@
 // New versions come from the project's releases on GitHub. The core of the app never goes online for this, only the window does.
 import { invoke } from '@tauri-apps/api/core'
 import { desktop, on, openUrl } from './api'
-import { ask, flush, set, st, toast } from './state.svelte'
+import { ask, set, settle, st, toast } from './state.svelte'
 
 export const HOME = 'https://github.com/kanskiiii/Neuralis'
 class Update {
@@ -27,9 +27,9 @@ export async function check(aloud = false) {
 }
 export async function install() {
   if (up.busy || !(await ask(`Update to ${up.version}?`, (up.notes ? `${up.notes}\n\n` : '') + 'Neuralis closes, updates itself and opens again. Your notes and settings stay as they are.', 'Update now'))) return
+  if (!(await settle())) return
   up.busy = true
   up.part = 0
-  await flush()
   try {
     await invoke('update_install')
   } catch (e) {

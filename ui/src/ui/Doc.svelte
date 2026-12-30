@@ -1,7 +1,7 @@
 <script lang="ts">
   import { told } from '../lib/i18n'
   import { X, Bold, Italic, Heading1, Heading2, List, ListOrdered, ListChecks, Code, Link2, Quote, Table, Undo2, Redo2, Crosshair, SquareCode, Columns2, Eye, PenLine } from '@lucide/svelte'
-  import { closeTab, graph, reveal, run, set, st, toast } from '../lib/state.svelte'
+  import { closeTab, graph, reveal, run, set, st, toast, unsaved } from '../lib/state.svelte'
   import { fileUrl, rpc } from '../lib/api'
   import { KIND_ICON } from '../lib/icons'
   import { clean, live, md } from '../lib/md'
@@ -23,7 +23,8 @@
   let err = $state('')
   const isMd = $derived(/^(md|markdown|mdx)$/.test(f?.ext ?? ''))
   const tab = $derived(st.tabs.find((t) => t.id === st.tab))
-  $effect(() => { const id = st.tab; if (id) void load(id); return () => void save() })
+  $effect(() => { const id = st.tab; if (id) void load(id); return () => void (status === 'conflict' && tab?.dirty ? keep() : save()) })
+  $effect(() => { const all = async () => { await save(); return !tab?.dirty }; unsaved.add(all); return () => void unsaved.delete(all) })
   // A change made elsewhere shows up here, unless there are unsaved edits.
   $effect(() => { st.gv; const n = graph.get(st.tab); if (n && f && n.id === f.id && n.modified !== f.modified && status !== 'saving' && !tab?.dirty) void refresh() })
   async function load(id: number) {
@@ -69,6 +70,11 @@
       status = m.startsWith('CONFLICT') ? 'conflict' : 'failed'
       if (status === 'failed') toast(m, 'error')
     }
+  }
+  /** Leaving a note whose file another program changed: the user's version stays beside it as a copy. */
+  async function keep() {
+    const t = tab!, r = await run('file.create', { title: f.name.replace(/\.[^.]+$/, '') + ' (my version)', ext: f.ext, dir: f.path.replace(/[\\/][^\\/]*$/, ''), content: text })
+    if (r) { t.dirty = false; toast('Your version was kept as a copy beside the note', 'info') }
   }
   const setMode = (m: typeof mode) => { mode = m; set({ ui: { docMode: m } }) }
   const TOOLS: [string, any, string][] = [['h1', Heading1, 'Title'], ['h2', Heading2, 'Heading'], ['bold', Bold, 'Bold (Ctrl+B)'], ['italic', Italic, 'Italic (Ctrl+I)'], ['list', List, 'List'], ['num', ListOrdered, 'Numbered list'], ['check', ListChecks, 'Checklist'], ['quote', Quote, 'Quote'], ['code', Code, 'Code'], ['block', SquareCode, 'Code block'], ['table', Table, 'Table'], ['link', Link2, 'Link a note'], ['undo', Undo2, 'Undo (Ctrl+Z)'], ['redo', Redo2, 'Redo (Ctrl+Y)']]

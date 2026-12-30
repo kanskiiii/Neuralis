@@ -2,8 +2,8 @@
   import { onMount, untrack } from 'svelte'
   import { ChevronLeft, Sparkles, FileUp } from '@lucide/svelte'
   import { Universe } from './engine/universe'
-  import { arrange, boot, engine, focus, graph, light, savePanels, select, st, flush, type View } from './lib/state.svelte'
-  import { win, desktop } from './lib/api'
+  import { arrange, boot, engine, focus, graph, light, savePanels, select, st, flush, settle, type View } from './lib/state.svelte'
+  import { on, win, desktop } from './lib/api'
   import { told } from './lib/i18n'
   import { keyOf, shortcut } from './lib/keys'
   import Sidebar from './ui/Sidebar.svelte'
@@ -52,6 +52,7 @@
     engine.u = u
     boot(() => u.configure($state.snapshot(st.s))).then(watch).catch((e) => (failed = told(e.message)))
     window.addEventListener('beforeunload', () => void flush())
+    on('leave', async () => { void win('wait'); if (await settle()) void win('leave') })
     return () => u.destroy()
   })
   /** The light on a pane follows the pointer. */

@@ -1,5 +1,7 @@
 {
  "ui": {
+  "Your version was kept as a copy beside the note": "Twoja wersja została zachowana jako kopia obok notatki",
+  "Some of your changes are not saved yet. If you close now, they are lost.": "Część zmian nie jest jeszcze zapisana. Jeśli teraz zamkniesz, przepadną.",
   "Neuralis could not start": "Nie udało się uruchomić Neuralis",
   "Opening your vault": "Otwieranie sejfu",
   "Your brain grows from your documents": "Twój mózg rośnie z Twoich dokumentów",
