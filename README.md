@@ -1,18 +1,14 @@
-# Neuralis
+<h1 align="center"><a href="https://kanskiiii.github.io/Neuralis/"><img src="docs/img/readme-top.webp" alt="Neuralis: your notes and files as a living 3D brain"></a></h1>
 
-**Your notes and files as a living 3D brain.** Free, for Windows 10 and 11. Everything stays in ordinary files on your own computer.
+<p align="center"><a href="https://github.com/kanskiiii/Neuralis/releases/latest/download/Neuralis-Setup.exe"><img src="docs/img/download.png" width="420" alt="Download for Windows"></a></p>
 
-### [Download for Windows](https://github.com/kanskiiii/Neuralis/releases/latest/download/Neuralis-Setup.exe)
+<p align="center">Free and open source. Everything stays in ordinary files on your own computer.</p>
 
-[Website](https://kanskiiii.github.io/Neuralis/) | [All versions](https://github.com/kanskiiii/Neuralis/releases) | [What changed](CHANGELOG.md)
+<p align="center"><a href="https://kanskiiii.github.io/Neuralis/">Website</a> | <a href="https://github.com/kanskiiii/Neuralis/releases">All versions</a> | <a href="CHANGELOG.md">What changed</a></p>
 
-![1,200 notes shown as a brain with a spine](docs/img/brain.webp)
+## Same notes, 55 shapes
 
-| Black Hole | Portal |
-| --- | --- |
-| ![Black Hole](docs/img/blackhole.webp) | ![Portal](docs/img/portal.webp) |
-| **Multiverse** | **Neural** |
-| ![Multiverse](docs/img/multiverse.webp) | ![Neural](docs/img/neural.webp) |
+![Twelve of the styles: Black Hole, Radiant, Jellyfish, Planet, Heart, Multiverse, Hypercube, Portal, Butterfly, Blocks, Bloom and Galaxy](docs/img/readme-styles.webp)
 
 ## What it does
 
@@ -23,11 +19,15 @@
 - **Works with your own AI**: Claude, OpenAI, Codex, Ollama or any service that speaks the OpenAI format.
 - **Updates itself** with one click, and speaks English, Polish and Russian.
 
-| Dashboard | Appearance |
+![The dashboard](docs/img/dashboard.webp)
+
+| Search | Editor |
 | --- | --- |
-| ![Dashboard](docs/img/dashboard.webp) | ![Appearance](docs/img/appearance.webp) |
-| **Search** | **Editor** |
 | ![Search](docs/img/search-close.webp) | ![Editor](docs/img/editor-close.webp) |
+| **Timeline** | **Insights** |
+| ![Timeline](docs/img/timeline-close.webp) | ![Insights](docs/img/insights-close.webp) |
+
+![Appearance: themes, styles and sliders](docs/img/appearance.webp)
 
 ## Install
 
