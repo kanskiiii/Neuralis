@@ -4,13 +4,6 @@ The part under a version number is shown in the app and on GitHub when that vers
 
 ## 1.2.1
 
-- The last words you type are saved even if you close the window at once. Before, up to 0.7 seconds of typing could be lost
-- If something could not be saved, Neuralis asks before it closes, restarts or updates. This also covers code files you have not saved yet
-- If another program changes a note while you write in it, and you then leave the note, your version is kept as a copy beside it
-- Coming from 1.1.0, you also get everything from 1.2.0: every light is one of your files, an interface of glass, a new Wormhole, new charts and backgrounds, and real switches for the AI model and effort
-
-## 1.2.0
-
 Every light is one of your files, and the whole interface is glass.
 
 - Every point of light in the brain is now a file: a note, a picture, a document or a folder. The specks that only filled up the shapes are gone. Lines are connections and traces, nothing else
@@ -31,6 +24,11 @@ Every light is one of your files, and the whole interface is glass.
 - The White theme is really white. No red marks, no orange disc, no coloured lines
 - Settings scroll again when the pointer is over the preview
 - Radiant shows a beam for each subject when all files are in one folder
+- The last words you type are saved even if you close the window at once. Before, up to 0.7 seconds of typing could be lost
+- If something could not be saved, Neuralis asks before it closes, restarts or updates
+- If another program changes a note while you write in it and you then leave the note, your version is kept as a copy beside it
+- A file that you move or rename in Explorer keeps its star, groups and history, also when it is moved while the vault is being read
+- A file that was seen while it was still being written no longer stays at 0 B
 - A file saved in the moment after a folder was added is no longer missed
 - Conversations with an Anthropic API key no longer send back old thinking, which the newest Claude models refuse
 - Quicker: pointing at a file among 30,000 moving ones takes about 3 thousandths of a second instead of 19, drawing takes less work, pages out of sight are not laid out again, panels open without a standstill, and only the background you use is loaded

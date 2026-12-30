@@ -148,7 +148,32 @@ pub fn scan(app: &Arc<App>, root: i64, source: &str, force: bool) -> Res<Report>
         );
         return Err(t);
     }
-    let (found, ignored, errors) = walk(app, root, &base, &base);
+    let mut round = walk(app, root, &base, &base);
+    let known: Vec<(i64, String)> = {
+        let db = app.db.r();
+        let mut st = db
+            .prepare_cached("SELECT id,path FROM files WHERE root=?1")
+            .ctx("db")?;
+        let v = st
+            .query_map([root], |r| Ok((r.get(0)?, r.get(1)?)))
+            .ctx("db")?
+            .flatten()
+            .collect();
+        v
+    };
+    let missing = |found: &[Found]| -> Vec<i64> {
+        let here: HashSet<String> = found.iter().map(|f| path_str(&f.path)).collect();
+        known
+            .iter()
+            .filter(|k| !here.contains(&k.1))
+            .map(|k| k.0)
+            .collect()
+    };
+    if !missing(&round.0).is_empty() {
+        // Perhaps moved during the walk to a place already passed: a second look finds it there.
+        round = walk(app, root, &base, &base);
+    }
+    let (found, ignored, errors) = round;
     for e in errors.iter().take(5) {
         app.event(
             "unreadable",
@@ -162,26 +187,9 @@ pub fn scan(app: &Arc<App>, root: i64, source: &str, force: bool) -> Res<Report>
             1,
         );
     }
-    let known: Vec<(i64, String)> = {
-        let db = app.db.r();
-        let mut st = db
-            .prepare_cached("SELECT id,path FROM files WHERE root=?1")
-            .ctx("db")?;
-        let v = st
-            .query_map([root], |r| Ok((r.get(0)?, r.get(1)?)))
-            .ctx("db")?
-            .flatten()
-            .collect();
-        v
-    };
-    let here: HashSet<String> = found.iter().map(|f| path_str(&f.path)).collect();
     // A folder that could not be read is not the same as deleted files.
     let gone = if errors.is_empty() {
-        known
-            .into_iter()
-            .filter(|k| !here.contains(&k.1))
-            .map(|k| k.0)
-            .collect()
+        missing(&found)
     } else {
         vec![]
     };
@@ -309,13 +317,24 @@ fn apply(
         .max(1)
         << 20;
     // A file that vanished while one with the same content appeared was moved: it keeps its identity.
+    // Its disappearance may not be reported yet, so every file with that content is looked at.
+    let left: HashSet<i64> = gone.iter().copied().collect();
+    let bases: Vec<PathBuf> = roots(app)?
+        .into_iter()
+        .map(|r| r.1)
+        .filter(|b| b.is_dir())
+        .collect();
+    let away =
+        |p: &str| !Path::new(p).exists() && bases.iter().any(|b| Path::new(p).starts_with(b));
     let mut lost: HashMap<String, Vec<(i64, String)>> = HashMap::new();
-    if !gone.is_empty() {
-        let set: HashSet<i64> = gone.iter().copied().collect();
-        for (p, k) in &known {
-            if set.contains(&k.0) && k.1 > 0 {
-                lost.entry(k.3.clone()).or_default().push((k.0, p.clone()));
-            }
+    if todo.iter().any(|f| !known.contains_key(&path_str(&f.path))) {
+        // Empty and unreadable files all look alike. The size does not tell: it can be from before the file was written.
+        let empty = hash_bytes(b"");
+        for (p, k) in known
+            .iter()
+            .filter(|(_, k)| !k.3.is_empty() && k.3 != empty)
+        {
+            lost.entry(k.3.clone()).or_default().push((k.0, p.clone()));
         }
     }
     let mut kept: HashSet<i64> = HashSet::new();
@@ -352,7 +371,7 @@ fn apply(
             for r in &ready {
                 let path = path_str(&r.f.path);
                 let Some(d) = &r.doc else {
-                    t.prepare_cached("UPDATE files SET modified=?2 WHERE path=?1").ctx("db")?.execute(params![path, r.f.modified]).ctx("db")?;
+                    t.prepare_cached("UPDATE files SET modified=?2,size=?3 WHERE path=?1").ctx("db")?.execute(params![path, r.f.modified, r.f.size]).ctx("db")?;
                     continue;
                 };
                 let name = r.f.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -361,7 +380,7 @@ fn apply(
                 let mut id = r.old.as_ref().map(|o| o.0);
                 let mut moved = false;
                 if id.is_none() {
-                    if let Some((oid, op)) = lost.get_mut(&r.hash).and_then(|v| v.pop()) {
+                    if let Some((oid, op)) = lost.get_mut(&r.hash).and_then(|v| std::iter::from_fn(|| v.pop()).find(|o| left.contains(&o.0) || away(&o.1))) {
                         repath(t, &op, &path)?;
                         kept.insert(oid);
                         id = Some(oid);
@@ -633,8 +652,9 @@ pub fn watch(app: &Arc<App>) -> mpsc::Sender<Job> {
         };
         let mut w = None;
         let mut pending: HashSet<PathBuf> = HashSet::new();
-        let (mut first, mut rescan) = (Instant::now(), false);
+        let (mut first, mut rescan, mut held) = (Instant::now(), false, false);
         loop {
+            let mut cut = false;
             let wait = if pending.is_empty() && !rescan {
                 Duration::from_secs(3600)
             } else {
@@ -690,6 +710,7 @@ pub fn watch(app: &Arc<App>) -> mpsc::Sender<Job> {
                     if first.elapsed() < Duration::from_secs(4) {
                         continue;
                     }
+                    cut = true;
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
@@ -705,8 +726,14 @@ pub fn watch(app: &Arc<App>) -> mpsc::Sender<Job> {
                     .filter(|r| r.2)
                     .try_for_each(|(r, ..)| scan(&app, r, "disk", false).map(drop))
             } else {
-                let list: Vec<PathBuf> = pending.drain().collect();
-                paths(&app, &list, "disk").map(drop)
+                // A path that is gone waits one round: its new place may be reported a moment later.
+                let hold = cut || !held;
+                let (list, later): (HashSet<PathBuf>, HashSet<PathBuf>) =
+                    pending.drain().partition(|p| !hold || p.exists());
+                pending = later;
+                held = !pending.is_empty();
+                first = Instant::now();
+                paths(&app, &Vec::from_iter(list), "disk").map(drop)
             };
             if let Err(e) = r {
                 app.event(

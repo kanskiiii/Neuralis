@@ -222,12 +222,34 @@ fn import_modes_keep_originals_and_find_duplicates() {
     assert!(!src.join("b/copy.md").exists());
 }
 
+/// The new place is reported before the old one is known to be gone, as when a file is moved during a scan.
+#[test]
+fn a_move_seen_in_two_parts_keeps_its_identity() {
+    let t = T::new(false);
+    let (old, new) = (t.v("x/plan.md"), t.v("y/plan.md"));
+    put(Path::new(&old), "# Plan\nunique words here");
+    let see = |p: &str| neuralis_core::index::paths(&t.app, &[p.into()], "disk").unwrap();
+    see(&old);
+    let id = t.id("plan.md");
+    std::fs::create_dir_all(t.v("y")).unwrap();
+    std::fs::copy(&old, &new).unwrap();
+    assert_eq!(see(&new).added.len(), 1); // a copy is a document of its own
+    std::fs::remove_file(&new).unwrap();
+    see(&new);
+    std::fs::rename(&old, &new).unwrap();
+    assert_eq!(see(&new).moved, [id]);
+    assert_eq!(see(&old).removed, 0);
+    assert_eq!(t.id("plan.md"), id);
+}
+
 #[test]
 fn moving_a_file_on_disk_keeps_its_identity() {
     let t = T::new(true);
     put(Path::new(&t.v("x/plan.md")), "# Plan\nunique words here");
-    t.wait("watcher sees the new file", || {
-        t.call("file.find", json!({ "key": "plan.md" })).is_ok()
+    // With its content: a file can be seen while it is still empty, and an empty one cannot be recognised later.
+    t.wait("watcher reads the new file", || {
+        t.call("file.find", json!({ "key": "plan.md" }))
+            .is_ok_and(|f| t.ok("file.read", json!({ "id": f["id"] }))["size"] != 0)
     });
     let id = t.id("plan.md");
     t.ok("node.favorite", json!({ "id": id, "on": true }));
