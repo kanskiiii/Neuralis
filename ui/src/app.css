@@ -1,0 +1,69 @@
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+:root {
+  --accent: #e9edf3; --fs: 13.5px; --blur: 28px; --glass: .52;
+  --ink: #f0f2f5; --ink2: #b4bac4; --ink3: #7d8491; --line: rgba(255,255,255,.075); --line2: rgba(255,255,255,.14);
+  --fill: rgba(255,255,255,.05); --fill2: rgba(255,255,255,.10); --bad: #ff6b6b; --good: #4fd694; --warn: #ffb84d;
+  --pane: 12,14,17; --r: 18px; --r2: 11px; --r3: 8px; --mono: 'Geist Mono Variable', ui-monospace, Consolas, monospace;
+  --ease: cubic-bezier(.32,.72,0,1); --t: .42s;
+}
+* { box-sizing: border-box }
+html, body, #app { height: 100%; margin: 0; overflow: hidden; background: #05060b; color: var(--ink); font: 430 var(--fs)/1.45 'Geist Variable', system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none }
+[data-still='true'] * { transition-duration: .01s !important; animation-duration: .01s !important; animation-iteration-count: 1 !important }
+button, input, textarea, select { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; outline: 0 }
+button { cursor: default; text-align: inherit }
+:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 80%, transparent); outline-offset: 1px }
+input:focus-visible, textarea:focus-visible, .cm-content:focus-visible { outline: 0 }
+input, textarea, .sel { user-select: text }
+::selection { background: color-mix(in srgb, var(--accent) 38%, transparent) }
+::-webkit-scrollbar { width: 10px; height: 10px } ::-webkit-scrollbar-thumb { background: rgba(180,205,255,.16); border: 3px solid transparent; background-clip: padding-box; border-radius: 9px } ::-webkit-scrollbar-thumb:hover { background-color: rgba(180,205,255,.32) } ::-webkit-scrollbar-corner { background: none }
+mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: #fff; border-radius: 3px; padding: 0 1px }
+h1, h2, h3, h4, p { margin: 0 }
+kbd { font: 500 11px var(--mono); color: var(--ink3); background: var(--fill); border-radius: 5px; padding: 1px 5px }
+
+/* Glass: one material, three thicknesses. The light comes from above, so the top rim is bright and the bottom rim faint. */
+.glass { position: relative; border-radius: var(--r); background: linear-gradient(180deg, rgba(var(--pane), calc(var(--glass) - .06)), rgba(var(--pane), calc(var(--glass) + .10))); backdrop-filter: var(--lens, blur(var(--blur))) saturate(1.5); box-shadow: 0 22px 60px -18px rgba(0,0,0,.62), 0 3px 10px rgba(0,0,0,.24), inset 0 0 22px rgba(170,205,255,.035) }
+.glass::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 3; background: linear-gradient(168deg, rgba(255,255,255,.30), rgba(255,255,255,.08) 26%, rgba(255,255,255,.04) 60%, color-mix(in srgb, var(--accent) 26%, transparent)); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0) }
+[data-glass='frosted'] .glass { backdrop-filter: blur(var(--blur)) saturate(1.4) }
+[data-glass='solid'] .glass { backdrop-filter: none; background: rgb(14,16,19) }
+.pill { border-radius: 999px }
+.sheet { background: rgba(9,11,14, calc(var(--glass) + .30)) }
+[data-glass='solid'] .sheet { background: rgb(11,13,16) }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 30px; padding: 0 13px; border-radius: 9px; background: var(--fill2); color: var(--ink); font-weight: 520; white-space: nowrap; transition: background .18s, transform .18s var(--ease), opacity .18s }
+.btn:hover { background: rgba(255,255,255,.17) } .btn:active { transform: scale(.97) }
+.btn.go { background: var(--accent); color: #061019 } .btn.go:hover { filter: brightness(1.09) }
+.btn.bad { background: rgba(255,110,110,.18); color: #ffb3b3 } .btn.bad:hover { background: rgba(255,110,110,.30) }
+.btn.quiet { background: none; color: var(--ink2) } .btn.quiet:hover { background: var(--fill); color: var(--ink) }
+.btn.sm { height: 26px; padding: 0 10px; font-size: .92em; border-radius: 8px }
+.btn:disabled, .ib:disabled { opacity: .4; pointer-events: none }
+.ib { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: var(--ink2); transition: background .18s, color .18s; flex: none }
+.ib:hover { background: var(--fill2); color: var(--ink) } .ib.on { background: var(--fill2); color: var(--accent) } .ib.sm { width: 24px; height: 24px; border-radius: 7px }
+.field { width: 100%; height: 32px; padding: 0 11px; border-radius: 9px; background: rgba(4,7,14,.38); box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow .18s }
+.field:focus { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent) }
+.field::placeholder, textarea::placeholder { color: var(--ink3) }
+textarea.field { height: auto; padding: 9px 11px; resize: vertical; line-height: 1.5 }
+select.field { appearance: none; padding-right: 28px; background-image: linear-gradient(45deg, transparent 50%, var(--ink3) 50%), linear-gradient(-45deg, transparent 50%, var(--ink3) 50%); background-size: 5px 5px; background-position: calc(100% - 15px) 14px, calc(100% - 10px) 14px; background-repeat: no-repeat }
+select option { background: #151a27; color: var(--ink) }
+.row { display: flex; align-items: center; gap: 8px } .grow { flex: 1; min-width: 0 } .col { display: flex; flex-direction: column }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.dim { color: var(--ink2) } .faint { color: var(--ink3) } .mono { font-family: var(--mono); font-size: .92em } .num { font-variant-numeric: tabular-nums }
+.scroll { overflow: auto; overscroll-behavior: contain }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c, var(--ink3)); box-shadow: 0 0 9px -1px var(--c, transparent) }
+.tag { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border-radius: 99px; background: var(--fill2); color: var(--ink2); font-size: .9em }
+button.tag:hover { color: var(--ink); background: rgba(255,255,255,.17) } .tag.on { background: color-mix(in srgb, var(--accent) 26%, transparent); color: #fff }
+.cap { color: var(--ink3); font-size: .9em; font-weight: 520 }
+.empty { display: grid; place-items: center; text-align: center; color: var(--ink3); padding: 44px 20px; gap: 12px; align-content: center }
+.seg { display: inline-flex; padding: 2px; border-radius: 10px; background: rgba(4,7,14,.36); gap: 2px } .seg button { height: 26px; padding: 0 11px; border-radius: 8px; color: var(--ink2); font-weight: 520; transition: .2s } .seg button:hover { color: var(--ink) } .seg button.on { background: rgba(255,255,255,.15); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 1px 4px rgba(0,0,0,.3) }
+.item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 5px 10px; border-radius: 9px; transition: background .14s } .item:hover { background: var(--fill) } .item.on { background: var(--fill2) }
+
+/* Rendered notes */
+.md { line-height: 1.68; font-size: var(--doc, 15.5px); color: #dfe7f3; user-select: text; overflow-wrap: anywhere }
+.md > :first-child { margin-top: 0 } .md > :last-child { margin-bottom: 0 }
+.md h1, .md h2, .md h3, .md h4 { color: #fff; font-weight: 620; letter-spacing: -.015em; line-height: 1.25; margin: 1.5em 0 .5em } .md h1 { font-size: 1.75em } .md h2 { font-size: 1.35em } .md h3 { font-size: 1.13em } .md h4 { font-size: 1em }
+.md p, .md ul, .md ol, .md blockquote, .md pre, .md table { margin: 0 0 .95em } .md ul, .md ol { padding-left: 1.45em } .md li { margin: .22em 0 } .md li::marker { color: var(--ink3) } .md li:has(> input) { list-style: none; margin-left: -1.35em } .md li input { margin-right: 8px; accent-color: var(--accent) }
+.md a { color: var(--accent); text-decoration: none; cursor: pointer } .md a:hover { text-decoration: underline; text-underline-offset: 3px } .md a.wiki { background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 5px; padding: 0 4px } .md a.missing { color: var(--bad); background: rgba(255,120,120,.10) } .md a.hash { color: #9fe0c4 }
+.md blockquote { border-left: 2px solid var(--line2); padding-left: 1em; color: var(--ink2) } .md hr { border: 0; height: 1px; background: var(--line2); margin: 1.6em 0 }
+.md code { font: .88em var(--mono); background: rgba(150,185,240,.12); padding: .12em .38em; border-radius: 5px } .md pre { background: rgba(3,6,13,.5); box-shadow: inset 0 0 0 1px var(--line); border-radius: 12px; padding: 13px 15px; overflow: auto; position: relative } .md pre code { background: none; padding: 0; font-size: .85em; line-height: 1.6 }
+.md table { border-collapse: collapse; display: block; overflow: auto; max-width: 100% } .md th, .md td { padding: 7px 13px; border-bottom: 1px solid var(--line); text-align: left } .md th { color: var(--ink2); font-weight: 560 } .md img { max-width: 100%; border-radius: 10px }
+.copy { position: absolute; top: 7px; right: 7px; opacity: 0 } pre:hover .copy { opacity: 1 }

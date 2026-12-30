@@ -1,0 +1,60 @@
+# Every push is checked. A tag such as v1.2.3 also builds, signs and publishes that version; the app then offers it as an update.
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: ui/package-lock.json }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: check-${{ hashFiles('Cargo.lock') }}
+      - run: npm ci && npx vite build && npm run check
+        working-directory: ui
+      - run: node tools/check_ui.mjs && node tools/release.mjs check
+      - run: cargo test --workspace
+      - run: cargo clippy --workspace -- -D warnings
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: windows-latest
+    permissions: { contents: write }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Tag and version agree, signing key is there
+        env: { KEY: '${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}' }
+        run: |
+          echo "VERSION=$(node tools/release.mjs check "$GITHUB_REF_NAME")" >> "$GITHUB_ENV"
+          node tools/release.mjs check "$GITHUB_REF_NAME"
+          [ -n "$KEY" ] || { echo "::error::The repository secret TAURI_SIGNING_PRIVATE_KEY is missing (Settings, Secrets and variables, Actions)."; exit 1; }
+      - run: npm ci && npx vite build
+        working-directory: ui
+      - run: cargo build --release -p neuralis -p neuralis-cli --features neuralis/custom-protocol
+      - name: Installer
+        run: |
+          [ -f "/c/Program Files (x86)/NSIS/makensis.exe" ] || choco install nsis -y --no-progress
+          mkdir -p dist-win
+          "/c/Program Files (x86)/NSIS/makensis.exe" -V2 -INPUTCHARSET UTF8 "-DVERSION=$VERSION" "-DR=$(cygpath -w "$PWD/target/release")" installer/neuralis.nsi
+      - name: Sign, so the app accepts it as an update
+        env: { TAURI_SIGNING_PRIVATE_KEY: '${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}' }
+        run: npx --yes @tauri-apps/cli@2.13.1 signer sign --app-version "$VERSION" --password "" dist-win/Neuralis-Setup.exe
+      - name: Publish
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          node tools/release.mjs write
+          gh release create "$GITHUB_REF_NAME" dist-win/Neuralis-Setup.exe dist-win/latest.json --title "Neuralis $VERSION" --notes-file dist-win/notes.md

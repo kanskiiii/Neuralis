@@ -1,0 +1,3 @@
+import { Box, Brain, Braces, Briefcase, Circle, Cpu, FileText, FlaskConical, Folder, FolderKanban, Globe, Image, Lightbulb, Music, BookOpen, Shield, Star, Heart, GraduationCap, Table, Wrench, Rocket } from '@lucide/svelte'
+export const KIND_ICON: Record<string, any> = { note: FileText, image: Image, project: FolderKanban, research: FlaskConical, code: Braces, document: BookOpen, data: Table, web: Globe, folder: Folder, other: Box }
+export const GROUP_ICON: Record<string, any> = { circle: Circle, shield: Shield, code: Braces, person: Heart, research: FlaskConical, hardware: Cpu, project: Rocket, ai: Brain, docs: BookOpen, idea: Lightbulb, star: Star, school: GraduationCap, work: Briefcase, music: Music, tool: Wrench }
