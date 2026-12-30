@@ -1,17 +1,19 @@
-// The interface is written in English. While building, i18n.mjs turns its text into t('…'), and ru.json holds the Russian.
+// The interface is written in English. While building, i18n.mjs turns its text into t('…'), and pl.json and ru.json hold the Polish and Russian.
+import pl from './pl.json'
 import ru from './ru.json'
+const TEXT = { pl, ru }
 const saved = () => { try { return localStorage.getItem('lang') } catch { return null } }
 /** Read once at the start: text also sits in constants, so a change needs a reload. */
-export const lang: 'en' | 'ru' = saved() === 'ru' ? 'ru' : 'en'
-export const locale = lang === 'ru' ? 'ru-RU' : 'en-GB'
+export const lang = (Object.hasOwn(TEXT, saved() ?? '') ? saved() : 'en') as 'en' | keyof typeof TEXT
+export const locale = { en: 'en-GB', pl: 'pl-PL', ru: 'ru-RU' }[lang]
 document.documentElement.lang = lang
-const ui: Record<string, string> = ru.ui, core: Record<string, string> = ru.core, rule = new Intl.PluralRules('ru')
+const { ui, core }: Record<'ui' | 'core', Record<string, string>> = lang === 'en' ? { ui: {}, core: {} } : TEXT[lang], rule = new Intl.PluralRules(lang)
 /** "[файл|файла|файлов]" becomes the form that belongs to the number, or the last one without a number. */
 const forms = (s: string, n?: number) => s.replace(/\[([^\]|]*)\|([^\]|]*)\|([^\]]*)\]/g, (_, one, few, many) => (n === undefined ? many : { one, few }[rule.select(n) as string] ?? many))
 const fill = (s: string, a: unknown[]) => { let i = 0; const n = a.map((x) => +String(x).replace(/[\s,]/g, '')).find((x) => !Number.isNaN(x)); return forms(s, n).replace(/\{\}/g, () => String(a[i++] ?? '')) }
-export const t = (s: string, ...a: unknown[]) => fill(lang === 'ru' ? (ui[s] ?? s) : s, a)
+export const t = (s: string, ...a: unknown[]) => fill(ui[s] ?? s, a)
 /** A number with its noun. */
-export const say = (n: number, one: string, many: string) => `${n.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US')} ${lang === 'ru' ? forms(ui[many] ?? many, n) : n === 1 ? one : many}`
+export const say = (n: number, one: string, many: string) => `${n.toLocaleString(lang === 'en' ? 'en-US' : locale)} ${lang === 'en' ? (n === 1 ? one : many) : forms(ui[many] ?? many, n)}`
 let known: [RegExp, string][] | undefined
 /** Messages from the core arrive in English, with names and numbers filled in. */
 export function told(s: string): string {

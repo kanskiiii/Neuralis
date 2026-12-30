@@ -21,7 +21,7 @@
 - **Lets you write**: a Markdown editor with links between notes, templates and a note for each day. An Obsidian vault opens as it is.
 - **Explains connections.** Choose two notes and press "How are they connected?".
 - **Works with your own AI**: Claude, OpenAI, Codex, Ollama or any service that speaks the OpenAI format.
-- **Updates itself** with one click, and speaks English and Russian.
+- **Updates itself** with one click, and speaks English, Polish and Russian.
 
 | Dashboard | Appearance |
 | --- | --- |

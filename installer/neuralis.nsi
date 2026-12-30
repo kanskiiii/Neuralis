@@ -43,29 +43,31 @@ UninstPage custom un.Start
 UninstPage instfiles "" un.Working
 
 LoadLanguageFile "${NSISDIR}\Contrib\Language files\English.nlf"
+LoadLanguageFile "${NSISDIR}\Contrib\Language files\Polish.nlf"
 LoadLanguageFile "${NSISDIR}\Contrib\Language files\Russian.nlf"
-!macro T name en ru
+!macro T name en pl ru
   LangString ${name} ${LANG_ENGLISH} "${en}"
+  LangString ${name} ${LANG_POLISH} "${pl}"
   LangString ${name} ${LANG_RUSSIAN} "${ru}"
 !macroend
-!insertmacro T T_LEAD "Your notes and files as a living brain. Everything stays on this computer." "Ваши заметки и файлы как живой мозг. Всё остаётся на этом компьютере."
-!insertmacro T T_FOLDER "Install to" "Папка установки"
-!insertmacro T T_CHANGE "Change" "Изменить"
-!insertmacro T T_DESK "Put a shortcut on the desktop" "Создать ярлык на рабочем столе"
-!insertmacro T T_BOOT "Start with Windows" "Запускать вместе с Windows"
-!insertmacro T T_INSTALL "Install" "Установить"
-!insertmacro T T_WORK "Installing" "Установка"
-!insertmacro T T_UPDATE "Updating" "Обновление"
-!insertmacro T T_COPY "Copying Neuralis ${VERSION}" "Копирование Neuralis ${VERSION}"
-!insertmacro T T_READY "Ready" "Готово"
-!insertmacro T T_AFTER "Neuralis is installed. It will tell you when a new version is out, and one click updates it." "Neuralis установлен. Он сообщит о новой версии, и обновить его можно одним нажатием."
-!insertmacro T T_OPEN "Open Neuralis now" "Открыть Neuralis сейчас"
-!insertmacro T T_FINISH "Finish" "Завершить"
-!insertmacro T T_BUSY "Neuralis is still open. Close it, then press Retry." "Neuralis ещё открыт. Закройте его и нажмите «Повторить»."
-!insertmacro T T_WEB "Neuralis needs Microsoft's free WebView2 Runtime, which is missing on this computer. Open Microsoft's download page now?" "Для Neuralis нужен бесплатный компонент Microsoft WebView2, которого нет на этом компьютере. Открыть страницу загрузки Microsoft?"
-!insertmacro T T_BYE "Remove Neuralis?" "Удалить Neuralis?"
-!insertmacro T T_KEEP "Only the app is removed. Your notes, settings and backups stay where they are." "Удаляется только приложение. Заметки, настройки и резервные копии останутся на месте."
-!insertmacro T T_REMOVE "Remove" "Удалить"
+!insertmacro T T_LEAD "Your notes and files as a living brain. Everything stays on this computer." "Twoje notatki i pliki jako żywy mózg. Wszystko zostaje na tym komputerze." "Ваши заметки и файлы как живой мозг. Всё остаётся на этом компьютере."
+!insertmacro T T_FOLDER "Install to" "Folder instalacji" "Папка установки"
+!insertmacro T T_CHANGE "Change" "Zmień" "Изменить"
+!insertmacro T T_DESK "Put a shortcut on the desktop" "Dodaj skrót na pulpicie" "Создать ярлык на рабочем столе"
+!insertmacro T T_BOOT "Start with Windows" "Uruchamiaj razem z Windows" "Запускать вместе с Windows"
+!insertmacro T T_INSTALL "Install" "Zainstaluj" "Установить"
+!insertmacro T T_WORK "Installing" "Instalowanie" "Установка"
+!insertmacro T T_UPDATE "Updating" "Aktualizowanie" "Обновление"
+!insertmacro T T_COPY "Copying Neuralis ${VERSION}" "Kopiowanie Neuralis ${VERSION}" "Копирование Neuralis ${VERSION}"
+!insertmacro T T_READY "Ready" "Gotowe" "Готово"
+!insertmacro T T_AFTER "Neuralis is installed. It will tell you when a new version is out, and one click updates it." "Neuralis jest zainstalowany. Da znać, gdy pojawi się nowa wersja, a zaktualizujesz go jednym kliknięciem." "Neuralis установлен. Он сообщит о новой версии, и обновить его можно одним нажатием."
+!insertmacro T T_OPEN "Open Neuralis now" "Otwórz Neuralis teraz" "Открыть Neuralis сейчас"
+!insertmacro T T_FINISH "Finish" "Zakończ" "Завершить"
+!insertmacro T T_BUSY "Neuralis is still open. Close it, then press Retry." "Neuralis jest nadal otwarty. Zamknij go i naciśnij „Ponów próbę”." "Neuralis ещё открыт. Закройте его и нажмите «Повторить»."
+!insertmacro T T_WEB "Neuralis needs Microsoft's free WebView2 Runtime, which is missing on this computer. Open Microsoft's download page now?" "Neuralis potrzebuje bezpłatnego składnika Microsoft WebView2, którego brakuje na tym komputerze. Otworzyć stronę pobierania Microsoft?" "Для Neuralis нужен бесплатный компонент Microsoft WebView2, которого нет на этом компьютере. Открыть страницу загрузки Microsoft?"
+!insertmacro T T_BYE "Remove Neuralis?" "Usunąć Neuralis?" "Удалить Neuralis?"
+!insertmacro T T_KEEP "Only the app is removed. Your notes, settings and backups stay where they are." "Usuwana jest tylko aplikacja. Notatki, ustawienia i kopie zapasowe zostają na swoim miejscu." "Удаляется только приложение. Заметки, настройки и резервные копии останутся на месте."
+!insertmacro T T_REMOVE "Remove" "Usuń" "Удалить"
 
 Var Dpi
 Var Quiet ; the updater asked for it: no pages, only progress
@@ -286,7 +288,7 @@ Function .onInit
     StrCpy $Again 1
   ${EndIf}
   ClearErrors
-  ${GetOptions} $1 "/LANG=" $0 ; 1033 English, 1049 Russian; otherwise the language of Windows
+  ${GetOptions} $1 "/LANG=" $0 ; 1033 English, 1045 Polish, 1049 Russian; otherwise the language of Windows
   ${IfNot} ${Errors}
     StrCpy $LANGUAGE $0
   ${EndIf}

@@ -11,5 +11,5 @@ The first public version.
 - Search, a Markdown editor, templates and a note for each day
 - "How are they connected?" lights up the way between two notes
 - Claude, OpenAI, Codex, Ollama and your own services as assistants. None can read the vault until you allow it
-- English and Russian
+- English, Polish and Russian
 - Updates with one click

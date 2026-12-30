@@ -1,4 +1,4 @@
-// Lists the text of the interface that has no Russian translation yet. Usage: node tools/list_text.mjs
+// Lists the text of the interface that has no translation yet. Usage: node tools/list_text.mjs
 import { readFileSync, readdirSync } from 'node:fs'
 import { walk } from '../ui/i18n.mjs'
 const root = new URL('../ui/src/', import.meta.url), dict = JSON.parse(readFileSync(new URL('lib/ru.json', root), 'utf8')).ui, seen = new Map()

@@ -65,7 +65,7 @@
     <h1>Your notes, as a living brain</h1>
     <p>Neuralis turns a folder of notes and files into a 3D brain you can fly through, search and write in.</p>
     <a class="get" href="https://github.com/kanskiiii/Neuralis/releases/latest/download/Neuralis-Setup.exe"><svg width="21" height="21" viewBox="0 0 21 21" fill="currentColor" aria-hidden="true"><path d="M0 0h10v10H0zM11 0h10v10H11zM0 11h10v10H0zM11 11h10v10H11z"/></svg>Download for Windows</a>
-    <p class="facts" id="facts">Free and open source. Works on Windows 10 and 11.</p>
+    <p class="facts" id="facts">Free and open source, for Windows 10 and 11. In English, Polish and Russian.</p>
   </div>
 </section>
 
@@ -116,7 +116,7 @@
   if (!still) { addEventListener('scroll', move, { passive: true }); addEventListener('resize', move); move() }
   fetch('https://api.github.com/repos/kanskiiii/Neuralis/releases/latest').then((r) => (r.ok ? r.json() : null)).then((r) => {
     const f = r?.assets?.find((a) => a.name === 'Neuralis-Setup.exe')
-    if (f) document.getElementById('facts').textContent = `Version ${r.tag_name.replace('v', '')}, ${Math.round(f.size / 1e6)} MB. Free and open source, for Windows 10 and 11.`
+    if (f) document.getElementById('facts').textContent = `Version ${r.tag_name.replace('v', '')}, ${Math.round(f.size / 1e6)} MB. Free and open source, for Windows 10 and 11. In English, Polish and Russian.`
   }).catch(() => {})
 </script>
 </body>
