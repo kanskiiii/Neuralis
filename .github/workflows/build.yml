@@ -40,12 +40,12 @@ jobs:
       - run: rustup toolchain install 1.101.0 --profile minimal --component clippy
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
-      - name: Tag and version agree, signing key is there
+      - name: Tag and version agree, signing key is right
         env: { KEY: '${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}' }
         run: |
           echo "VERSION=$(node tools/release.mjs check "$GITHUB_REF_NAME")" >> "$GITHUB_ENV"
           node tools/release.mjs check "$GITHUB_REF_NAME"
-          [ -n "$KEY" ] || { echo "::error::The repository secret TAURI_SIGNING_PRIVATE_KEY is missing (Settings, Secrets and variables, Actions)."; exit 1; }
+          base64 -d <<< "$KEY" 2>/dev/null | grep -q "secret key" || { echo "::error::The repository secret TAURI_SIGNING_PRIVATE_KEY is missing or is not the content of the key file (Settings, Secrets and variables, Actions)."; exit 1; }
       - run: npm ci && npx vite build
         working-directory: ui
       - run: cargo build --release -p neuralis -p neuralis-cli --features neuralis/custom-protocol
