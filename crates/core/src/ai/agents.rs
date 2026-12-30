@@ -356,6 +356,12 @@ fn start_claude(app: &App, c: &Value, ctx: &Context) -> Res<Agent> {
     if let Some(m) = c["model"].as_str().filter(|m| !m.is_empty()) {
         cmd.args(["--model", m]);
     }
+    if let Some(e) = c["effort"].as_str().filter(|e| !e.is_empty()) {
+        cmd.args(["--effort", e]);
+    }
+    if c["fast"] == 1 {
+        cmd.args(["--settings", "{\"fastMode\":true}"]);
+    }
     if code {
         cmd.args([
             "--permission-mode",
@@ -461,7 +467,7 @@ pub fn claude(
         conv,
         id: None,
         blocks: vec![],
-        meta: json!({ "provider": "claude-code", "model": c["model"], "sources": ctx.sources }),
+        meta: json!({ "provider": "claude-code", "model": c["model"], "effort": c["effort"], "fast": c["fast"] == 1, "sources": ctx.sources }),
     };
     let lines = agent.lines.lock();
     let mut asked_to_stop: Option<Instant> = None;
@@ -744,6 +750,9 @@ pub fn codex(
     if let Some(m) = c["model"].as_str().filter(|m| !m.is_empty()) {
         cmd.args(["-m", m]);
     }
+    if let Some(e) = c["effort"].as_str().filter(|e| !e.is_empty()) {
+        cmd.args(["-c", &format!("model_reasoning_effort=\"{e}\"")]);
+    }
     if let Some(s) = session {
         cmd.arg(s);
     }
@@ -768,7 +777,7 @@ pub fn codex(
         conv,
         id: None,
         blocks: vec![],
-        meta: json!({ "provider": "codex", "model": c["model"], "sources": ctx.sources }),
+        meta: json!({ "provider": "codex", "model": c["model"], "effort": c["effort"], "sources": ctx.sources }),
     };
     let lines = agent.lines.lock();
     let mut last = Instant::now();

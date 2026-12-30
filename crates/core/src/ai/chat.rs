@@ -50,13 +50,13 @@ pub fn list(app: &App, a: &Value) -> Res<Vec<Value>> {
     let q = a["q"].as_str().unwrap_or("").trim();
     let like = format!("%{q}%");
     let run: Vec<i64> = app.ai.running.lock().keys().copied().collect();
-    let mut v = rows(&app.db.r(), "SELECT id,title,kind,project,provider,model,dir,mode,pinned,archived,created,updated,tokens_in,tokens_out,cost,ctx,ctx_max FROM conversations c WHERE archived=?1 AND (?2='' OR title LIKE ?3 OR EXISTS(SELECT 1 FROM messages m WHERE m.conv=c.id AND m.dropped=0 AND m.blocks LIKE ?3)) ORDER BY pinned DESC,updated DESC LIMIT 500", params![a["archived"].as_bool().unwrap_or(false), q, like])?;
+    let mut v = rows(&app.db.r(), "SELECT id,title,kind,project,provider,model,effort,fast,dir,mode,pinned,archived,created,updated,tokens_in,tokens_out,cost,ctx,ctx_max FROM conversations c WHERE archived=?1 AND (?2='' OR title LIKE ?3 OR EXISTS(SELECT 1 FROM messages m WHERE m.conv=c.id AND m.dropped=0 AND m.blocks LIKE ?3)) ORDER BY pinned DESC,updated DESC LIMIT 500", params![a["archived"].as_bool().unwrap_or(false), q, like])?;
     v.iter_mut()
         .for_each(|c| c["running"] = json!(run.contains(&c["id"].as_i64().unwrap_or(0))));
     Ok(v)
 }
 pub fn get(app: &App, id: i64) -> Res<Value> {
-    let mut c = rows(&app.db.r(), "SELECT id,title,kind,project,provider,model,dir,session,mode,context AS context_json,pinned,archived,created,updated,tokens_in,tokens_out,cost,ctx,ctx_max FROM conversations WHERE id=?1", [id])?.pop().ok_or("This conversation no longer exists")?;
+    let mut c = rows(&app.db.r(), "SELECT id,title,kind,project,provider,model,effort,fast,dir,session,mode,context AS context_json,pinned,archived,created,updated,tokens_in,tokens_out,cost,ctx,ctx_max FROM conversations WHERE id=?1", [id])?.pop().ok_or("This conversation no longer exists")?;
     c["messages"] = json!(rows(&app.db.r(), "SELECT id,role,blocks AS blocks_json,meta AS meta_json,created FROM messages WHERE conv=?1 AND dropped=0 ORDER BY id", [id])?);
     c["running"] = json!(app.ai.running.lock().contains_key(&id));
     c["approvals"] = json!(app
@@ -86,15 +86,23 @@ pub fn save(app: &App, a: &Value) -> Res<Value> {
                 .or(c.s(&format!("/ai/taskModels/{kind}/model")).as_str())
                 .or(c.s("/ai/defaultModel").as_str())
                 .unwrap_or("");
+            let effort = c.s(&format!("/ai/taskModels/{kind}/effort"));
+            let effort = effort
+                .as_str()
+                .or(c.s("/ai/defaultEffort").as_str())
+                .unwrap_or("");
             let w = app.db.w();
-            w.execute("INSERT INTO conversations(title,kind,provider,model,created,updated) VALUES('New conversation',?1,?2,?3,?4,?4)", params![kind, prov, model, now()]).ctx("db")?;
+            w.execute("INSERT INTO conversations(title,kind,provider,model,effort,created,updated) VALUES('New conversation',?1,?2,?3,?4,?5,?5)", params![kind, prov, model, effort, now()]).ctx("db")?;
             w.last_insert_rowid()
         }
     };
-    for k in ["title", "provider", "model", "dir", "mode"] {
+    for k in ["title", "provider", "model", "effort", "dir", "mode"] {
         if let Some(v) = a[k].as_str() {
             if k == "provider" && !PROVIDERS.contains(&v) {
                 return Err("Unknown provider".into());
+            }
+            if k == "effort" && !["", "low", "medium", "high", "xhigh", "max"].contains(&v) {
+                return Err("Unknown effort".into());
             }
             if k == "dir" && !v.is_empty() && !Path::new(v).is_dir() {
                 return Err(format!("{v} is not a folder"));
@@ -108,7 +116,7 @@ pub fn save(app: &App, a: &Value) -> Res<Value> {
                 .ctx("db")?;
         }
     }
-    for k in ["pinned", "archived"] {
+    for k in ["pinned", "archived", "fast"] {
         if let Some(v) = a[k].as_bool() {
             app.db
                 .w()
@@ -141,9 +149,11 @@ pub fn save(app: &App, a: &Value) -> Res<Value> {
             .ctx("db")?;
     }
     // A running agent keeps the settings it started with, so it is restarted on the next message.
-    if ["provider", "model", "dir", "mode", "project"]
-        .iter()
-        .any(|k| a.get(*k).is_some())
+    if [
+        "provider", "model", "effort", "fast", "dir", "mode", "project",
+    ]
+    .iter()
+    .any(|k| a.get(*k).is_some())
         && !app.ai.running.lock().contains_key(&id)
     {
         app.ai.agents.lock().remove(&id);
@@ -586,6 +596,14 @@ fn api(app: &Arc<App>, c: &Value, prov: &str, ctx: Context, stop: &Arc<AtomicBoo
         .filter(|m| m["meta"]["error"].is_null())
         .map(|m| json!({ "role": m["role"], "blocks": expand(m["blocks"].as_array().unwrap()) }))
         .collect();
+    // Claude accepts its earlier thinking only in exactly the conversation it was made in. The passages from the vault
+    // change with every question, so finished answers are sent without it.
+    for m in &mut history {
+        m["blocks"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|b| b["type"] != "thinking");
+    }
     trim(&mut history, 600_000);
     if !ctx.documents.is_empty() {
         if let Some(b) = history
@@ -606,19 +624,17 @@ fn api(app: &Arc<App>, c: &Value, prov: &str, ctx: Context, stop: &Arc<AtomicBoo
         .max(1);
     let mut sources = ctx.sources;
     for step in 0..steps {
-        let mut meta =
-            json!({ "provider": prov, "model": model, "sources": std::mem::take(&mut sources) });
+        let mut meta = json!({ "provider": prov, "model": model, "effort": c["effort"], "fast": c["fast"] == 1, "sources": std::mem::take(&mut sources) });
         let mid = insert(app, id, "assistant", &[], &meta)?;
         let t0 = std::time::Instant::now();
         let req = providers::Request {
             model: model.clone(),
             system: ctx.system.clone(),
             messages: history.clone(),
-            tools: if step + 1 == steps {
-                vec![]
-            } else {
-                defs.clone()
-            },
+            tools: defs.clone(),
+            effort: c["effort"].as_str().unwrap_or("").into(),
+            fast: c["fast"] == 1,
+            last: step + 1 == steps,
         };
         let turn = providers::stream(&p, &req, stop, &mut |d| match d {
             Delta::Text(t) => delta(app, id, mid, "text", t),
@@ -636,6 +652,21 @@ fn api(app: &Arc<App>, c: &Value, prov: &str, ctx: Context, stop: &Arc<AtomicBoo
         meta["output"] = json!(turn.output);
         meta["ms"] = json!(t0.elapsed().as_millis() as u64);
         meta["stop"] = json!(turn.stop);
+        if !turn.model.is_empty() {
+            meta["model"] = json!(turn.model);
+        }
+        let silent = !turn.blocks.iter().any(|b| {
+            b["type"] == "tool_use"
+                || b["text"]
+                    .as_str()
+                    .is_some_and(|t| b["type"] == "text" && !t.is_empty())
+        });
+        if turn.stop == "refusal" {
+            meta["error"] =
+                json!("The model declined to answer this. Rephrase it, or choose another model.");
+        } else if silent && matches!(turn.stop.as_str(), "max_tokens" | "length") {
+            meta["error"] = json!("The answer reached its longest length while the model was still thinking. Choose a lower effort, or raise the longest answer in Settings.");
+        }
         update(app, id, mid, &turn.blocks, &meta)?;
         let price = |k: &str| {
             app.cfg

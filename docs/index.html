@@ -35,6 +35,10 @@
   .shapes { padding: 90px var(--edge) 0 } .shapes .top { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 60px; align-items: end; margin-bottom: 34px }
   .wall { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-flow: dense; gap: 12px } .wall figure { position: relative; border-radius: 16px; overflow: hidden; background: #000 } .wall img { width: 100%; height: 100%; aspect-ratio: 960/688; object-fit: cover } .wall figcaption { position: absolute; left: 18px; bottom: 13px; font-weight: 500; text-shadow: 0 0 10px #000, 0 0 4px #000 }
   .wall .big { grid-area: span 2 / span 2; border-radius: 22px } .wall .big.right { grid-column: 3 / span 2; grid-row: 3 / span 2 } .wall .big figcaption { left: 26px; bottom: 20px; font-size: 24px; letter-spacing: -.02em }
+  .fill, .charts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px } .fill figure { position: relative; border-radius: 22px; overflow: hidden } .fill figcaption { position: absolute; left: 24px; bottom: 18px; font-weight: 500; font-size: 22px; letter-spacing: -.02em } .fill img { width: 100% }
+  .charts { gap: 44px 30px } .charts img { width: 100%; border-radius: 16px } .charts h3 { margin-top: 18px; font-size: 22px } .charts p { margin-top: 4px } .skies img { aspect-ratio: 960/600 }
+  .all { padding: 40px var(--edge) 0 } .all dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 34px 60px; margin-top: 40px } .all dt { font-weight: 600; font-size: 19px; letter-spacing: -.015em } .all dd { margin: 6px 0 0; color: var(--dim) }
+  .new { margin: 120px var(--edge) 0; padding: clamp(28px, 4vw, 60px); border-radius: 28px; background: linear-gradient(160deg, #0d1a38, #060a14 60%); display: grid; grid-template-columns: 1fr 1.5fr; gap: 30px 70px } .new ul { padding: 0; list-style: none; display: grid; gap: 15px } .new li { color: #c3cedd } .new strong { color: var(--ink); font-weight: 600 } .new .dim { margin-top: 20px }
   .desk { margin: 110px var(--edge) 0 } .desk h2 { margin-bottom: 34px } .desk img { width: 100%; border-radius: 22px; box-shadow: 0 0 0 1px var(--line) }
 
   /* The page has a spine too: features hang on it like vertebrae, and a light travels down while you scroll. */
@@ -49,7 +53,7 @@
 
   @media (max-width: 860px) {
     header .wide { display: none } .hero { align-items: end; padding: 100px var(--edge) 60px; min-height: 100svh } .film { width: 150vw; right: -25vw; height: auto; aspect-ratio: 16/9; top: 40px }
-    .shapes .top, .plain { grid-template-columns: 1fr } .shapes { padding-top: 60px } .wall { grid-template-columns: 1fr 1fr; gap: 8px } .wall .big.right { grid-column: span 2; grid-row: span 2 } .wall figcaption { left: 13px; bottom: 8px; font-size: 15px } .desk { margin-top: 70px } .desk img { border-radius: 12px }
+    .shapes .top, .plain, .new { grid-template-columns: 1fr } .charts, .all dl { grid-template-columns: 1fr } .fill { gap: 6px } .fill figure { border-radius: 12px } .fill figcaption { left: 10px; bottom: 8px; font-size: 14px } .new { margin-top: 80px; border-radius: 20px } .shapes { padding-top: 60px } .wall { grid-template-columns: 1fr 1fr; gap: 8px } .wall .big.right { grid-column: span 2; grid-row: span 2 } .wall figcaption { left: 13px; bottom: 8px; font-size: 15px } .desk { margin-top: 70px } .desk img { border-radius: 12px }
     .get { min-height: 76px; padding: 12px 26px 12px 22px; gap: 16px; font-size: 22px }
     .spine { margin-top: 70px; padding-left: 34px } .cord { left: 6px } .rib { grid-template-columns: 1fr; gap: 26px; padding: 40px 0 } .rib::before { left: -52px; top: 60px; width: 50px } .rib:nth-child(odd) .txt { order: 0 }
     .plain { padding: 80px var(--edge) 60px }
@@ -58,7 +62,7 @@
 </style>
 </head>
 <body>
-<header><b><img src="icon.png" width="30" height="30" alt="">Neuralis</b><a class="wide" href="#shapes">Styles</a><a class="wide" href="#features">Features</a><a class="wide" href="https://github.com/kanskiiii/Neuralis">Source code</a><a class="now" href="https://github.com/kanskiiii/Neuralis/releases/latest/download/Neuralis-Setup.exe">Download</a></header>
+<header><b><img src="icon.png" width="30" height="30" alt="">Neuralis</b><a class="wide" href="#shapes">Styles</a><a class="wide" href="#features">Features</a><a class="wide" href="#new">What is new</a><a class="wide" href="https://github.com/kanskiiii/Neuralis">Source code</a><a class="now" href="https://github.com/kanskiiii/Neuralis/releases/latest/download/Neuralis-Setup.exe">Download</a></header>
 
 <main>
 <section class="hero">
@@ -71,23 +75,58 @@
   </div>
 </section>
 
+<section class="shapes" id="files">
+  <div class="top"><h2>Every light is one of your files</h2><p class="dim">Nothing is added to make it look full. A hundred files draw a loose outline, a few thousand close the surface, and only then the inside fills up.</p></div>
+  <div class="fill">
+    <figure><img loading="lazy" src="img/n-h100.webp" width="800" height="800" alt="A jellyfish made of 100 points"><figcaption>100 files</figcaption></figure>
+    <figure><img loading="lazy" src="img/n-h2.webp" width="800" height="800" alt="The same jellyfish made of 1,200 points"><figcaption>1,200 files</figcaption></figure>
+    <figure><img loading="lazy" src="img/n-h30.webp" width="800" height="800" alt="The same jellyfish made of 30,000 points"><figcaption>30,000 files</figcaption></figure>
+  </div>
+</section>
+
 <section class="shapes" id="shapes">
-  <div class="top"><h2>Same notes, 55 shapes</h2><p class="dim">Every point is one of your files and every line is a real connection. Change the style, the colours or the shape as often as you like. Your files stay exactly as they are.</p></div>
+  <div class="top"><h2>Same notes, 55 shapes</h2><p class="dim">Change the style, the colours or the shape as often as you like. Each one means something: in the Wormhole your newest files lie on the upper rim and your oldest on the lower one. Your files stay exactly as they are.</p></div>
   <div class="wall">
     <figure class="big"><img loading="lazy" src="img/s-blackhole.webp" width="960" height="688" alt="The notes in the style Black Hole"><figcaption>Black Hole</figcaption></figure>
     <figure><img loading="lazy" src="img/s-jellyfish.webp" width="960" height="688" alt="The notes in the style Jellyfish"><figcaption>Jellyfish</figcaption></figure>
     <figure><img loading="lazy" src="img/s-heart.webp" width="960" height="688" alt="The notes in the style Heart"><figcaption>Heart</figcaption></figure>
     <figure><img loading="lazy" src="img/s-planet.webp" width="960" height="688" alt="The notes in the style Planet"><figcaption>Planet</figcaption></figure>
     <figure><img loading="lazy" src="img/s-portal.webp" width="960" height="688" alt="The notes in the style Portal"><figcaption>Portal</figcaption></figure>
-    <figure class="big right"><img loading="lazy" src="img/s-radiant.webp" width="960" height="688" alt="The notes in the style Radiant"><figcaption>Radiant</figcaption></figure>
+    <figure class="big right"><img loading="lazy" src="img/s-wormhole.webp" width="960" height="688" alt="The notes in the style Wormhole"><figcaption>Wormhole</figcaption></figure>
     <figure><img loading="lazy" src="img/s-bloom.webp" width="960" height="688" alt="The notes in the style Bloom"><figcaption>Bloom</figcaption></figure>
     <figure><img loading="lazy" src="img/s-hypercube.webp" width="960" height="688" alt="The notes in the style Hypercube"><figcaption>Hypercube</figcaption></figure>
     <figure><img loading="lazy" src="img/s-multiverse.webp" width="960" height="688" alt="The notes in the style Multiverse"><figcaption>Multiverse</figcaption></figure>
     <figure><img loading="lazy" src="img/s-butterfly.webp" width="960" height="688" alt="The notes in the style Butterfly"><figcaption>Butterfly</figcaption></figure>
-    <figure><img loading="lazy" src="img/s-blocks.webp" width="960" height="688" alt="The notes in the style Blocks"><figcaption>Blocks</figcaption></figure>
+    <figure><img loading="lazy" src="img/s-radiant.webp" width="960" height="688" alt="The notes in the style Radiant"><figcaption>Radiant</figcaption></figure>
     <figure><img loading="lazy" src="img/s-neural.webp" width="960" height="688" alt="The notes in the style Neural"><figcaption>Neural</figcaption></figure>
     <figure><img loading="lazy" src="img/s-galaxy.webp" width="960" height="688" alt="The notes in the style Galaxy"><figcaption>Galaxy</figcaption></figure>
     <figure><img loading="lazy" src="img/s-helix.webp" width="960" height="688" alt="The notes in the style Helix"><figcaption>Helix</figcaption></figure>
+  </div>
+</section>
+
+<section class="shapes" id="charts">
+  <div class="top"><h2>Charts you can walk around in</h2><p class="dim">Your files over time, by folder or by connection, in 3D or flat. Point at anything to see its name, and click to open it.</p></div>
+  <div class="charts">
+    <div><img loading="lazy" src="img/s-calendar.webp" width="960" height="688" alt="The notes in the chart Calendar"><h3>Calendar</h3><p class="dim">Every file lies on the day it last changed. Busy days are towers.</p></div>
+    <div><img loading="lazy" src="img/s-weave.webp" width="960" height="688" alt="The notes in the chart Weave"><h3>Weave</h3><p class="dim">All files in one line, every connection an arch above it.</p></div>
+    <div><img loading="lazy" src="img/s-sunburst.webp" width="960" height="688" alt="The notes in the chart Sunburst"><h3>Sunburst</h3><p class="dim">Rings are your folders, every ray outside is a document.</p></div>
+    <div><img loading="lazy" src="img/s-scientific.webp" width="960" height="688" alt="The notes in the chart Scientific"><h3>Scientific</h3><p class="dim">Last change across, number of connections up, one row per subject.</p></div>
+    <div><img loading="lazy" src="img/s-timespiral.webp" width="960" height="688" alt="The notes in the chart Time Spiral"><h3>Time Spiral</h3><p class="dim">One turn per month, each day as high as it was busy.</p></div>
+    <div><img loading="lazy" src="img/s-blocks.webp" width="960" height="688" alt="The notes in the chart Blocks"><h3>Blocks</h3><p class="dim">Folders as blocks, as large as what they hold.</p></div>
+  </div>
+</section>
+
+<section class="shapes" id="backgrounds">
+  <div class="top"><h2>Nineteen skies to put it in</h2><p class="dim">From plain black to an eclipse. They move slowly, and stand still while you work on another page.</p></div>
+  <div class="wall skies">
+    <figure><img loading="lazy" src="img/b-eclipse.webp" width="960" height="600" alt="The notes in front of the background Eclipse"><figcaption>Eclipse</figcaption></figure>
+    <figure><img loading="lazy" src="img/b-planetedge.webp" width="960" height="600" alt="The notes in front of the background Planet Edge"><figcaption>Planet Edge</figcaption></figure>
+    <figure><img loading="lazy" src="img/b-pillarsofdust.webp" width="960" height="600" alt="The notes in front of the background Pillars of Dust"><figcaption>Pillars of Dust</figcaption></figure>
+    <figure><img loading="lazy" src="img/b-threadsofmatter.webp" width="960" height="600" alt="The notes in front of the background Threads of Matter"><figcaption>Threads of Matter</figcaption></figure>
+    <figure><img loading="lazy" src="img/b-milkyway.webp" width="960" height="600" alt="The notes in front of the background Milky Way"><figcaption>Milky Way</figcaption></figure>
+    <figure><img loading="lazy" src="img/b-andromeda.webp" width="960" height="600" alt="The notes in front of the background Andromeda"><figcaption>Andromeda</figcaption></figure>
+    <figure><img loading="lazy" src="img/b-veil.webp" width="960" height="600" alt="The notes in front of the background Veil"><figcaption>Veil</figcaption></figure>
+    <figure><img loading="lazy" src="img/b-ionstorm.webp" width="960" height="600" alt="The notes in front of the background Ion Storm"><figcaption>Ion Storm</figcaption></figure>
   </div>
 </section>
 
@@ -96,10 +135,38 @@
 <section class="spine" id="features">
   <div class="cord" aria-hidden="true"><i></i></div>
   <div class="rib"><div class="txt"><h3>Find anything as you type</h3><p>Search looks inside every note, PDF and document and forgives typing mistakes. Press Enter and the brain flies to the file.</p></div><div class="pic"><img loading="lazy" src="img/search-close.webp" width="1290" height="968" alt="Search results for the word eclipse over a colourful brain"></div></div>
-  <div class="rib"><div class="txt"><h3>Write where you think</h3><p>A quiet Markdown editor with links between notes, templates and one note for each day. An Obsidian vault opens as it is.</p></div><div class="pic"><img loading="lazy" src="img/editor-close.webp" width="1290" height="968" alt="A note about eclipses in the editor, with its finished look beside it"></div></div>
-  <div class="rib"><div class="txt"><h3>Watch it grow</h3><p>Drag across the timeline, or press play, to see your notes as they were on any day.</p></div><div class="pic"><img loading="lazy" src="img/timeline-close.webp" width="1290" height="968" alt="The timeline of 1,200 notes under the brain"></div></div>
-  <div class="rib"><div class="txt"><h3>Find what belongs together</h3><p>Neuralis points out notes with similar text that are not linked yet. One press connects them.</p></div><div class="pic"><img loading="lazy" src="img/insights-close.webp" width="1290" height="968" alt="A list of pairs of notes that are probably missing a link"></div></div>
-  <div class="rib"><div class="txt"><h3>Ask your own AI</h3><p>Use Claude, ChatGPT models, Codex, or Ollama on your own computer. No AI can read your notes until you turn that on for it.</p></div><div class="txt"><h3>One click to update</h3><p>When a new version is out, a button appears in the app. Press it, and Neuralis updates and opens again.</p></div></div>
+  <div class="rib"><div class="txt"><h3>Write where you think</h3><p>A quiet Markdown editor with links between notes, templates and one note for each day. An Obsidian vault opens as it is.</p></div><div class="pic"><img loading="lazy" src="img/editor-close.webp" width="1290" height="950" alt="A note about eclipses in the editor, with its finished look beside it"></div></div>
+  <div class="rib"><div class="txt"><h3>Watch it grow</h3><p>Drag across the timeline, or press play, to see your notes as they were on any day.</p></div><div class="pic"><img loading="lazy" src="img/timeline-close.webp" width="1290" height="950" alt="The timeline of 1,200 notes under the brain"></div></div>
+  <div class="rib"><div class="txt"><h3>Find what belongs together</h3><p>Neuralis points out notes with similar text that are not linked yet. One press connects them.</p></div><div class="pic"><img loading="lazy" src="img/insights-close.webp" width="1290" height="950" alt="A list of pairs of notes that are probably missing a link"></div></div>
+  <div class="rib"><div class="txt"><h3>Ask your own AI</h3><p>Use Claude, ChatGPT models, Codex, or Ollama on your own computer. Choose the exact model, how much effort it puts in and whether it runs fast, and see under every answer what was used. No AI can read your notes until you turn that on for it.</p></div><div class="pic"><img loading="lazy" src="img/ai-close.webp" width="1281" height="1337" alt="The assistant with the model Opus 5.5 and the effort Extra high chosen"></div></div>
+</section>
+
+<section class="all"><h2>Everything else in it</h2>
+  <dl>
+    <div><dt>Subjects by themselves</dt><dd>Neuralis reads your notes on your computer, finds what they are about and gives each subject a colour.</dd></div>
+    <div><dt>How are they connected?</dt><dd>Choose two notes, and the shortest way between them lights up.</dd></div>
+    <div><dt>Notes, pictures, PDFs</dt><dd>Markdown, text, Word documents, PDFs, pictures and code all get their place. Search looks inside everything that has text.</dd></div>
+    <div><dt>Nothing gets lost</dt><dd>Up to 60 earlier versions of every note, a checked backup every day, and deleted files go to the recycle bin.</dd></div>
+    <div><dt>A workspace for code</dt><dd>Coding sessions with Claude Code or Codex, with files, changes and a terminal beside them.</dd></div>
+    <div><dt>Your own look</dt><dd>15 colour themes, 39 ready-made looks and sliders for nearly everything. Save the ones you like.</dd></div>
+    <div><dt>Quick keys</dt><dd>Ctrl+K searches everything, Ctrl+N starts a note, Ctrl+D switches between 3D and flat.</dd></div>
+    <div><dt>Three languages</dt><dd>English, Polish and Russian. Change it in the settings at any time.</dd></div>
+    <div><dt>One click to update</dt><dd>When a new version is out, a button appears. Press it, and Neuralis updates and opens again.</dd></div>
+  </dl>
+</section>
+
+<section class="new" id="new">
+  <div><h2>New in 1.2</h2><p class="dim"><a href="https://github.com/kanskiiii/Neuralis/blob/main/CHANGELOG.md">The full list of changes</a></p></div>
+  <ul>
+    <li><strong>Only real files shine.</strong> The specks that filled up the shapes are gone.</li>
+    <li><strong>An interface of glass.</strong> The colours of your theme shine through every page, and everything opens, closes and glides smoothly.</li>
+    <li><strong>A new Wormhole</strong> with two mouths, a throat, and connections that run through it.</li>
+    <li><strong>Shapes that move.</strong> The jellyfish swims, the heart beats, the butterfly flaps.</li>
+    <li><strong>Charts drawn again,</strong> flat and in 3D.</li>
+    <li><strong>Eight new backgrounds</strong> and eight new ready-made looks.</li>
+    <li><strong>Switches for the AI:</strong> exact model, effort and fast mode.</li>
+    <li><strong>A White theme that is white,</strong> settings that scroll, and quicker drawing.</li>
+  </ul>
 </section>
 
 <section class="plain">

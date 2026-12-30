@@ -89,12 +89,37 @@ fn hash(x: i64) -> u64 {
     z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
     z ^ (z >> 31)
 }
+/// Numbers from here on count the points of a form. Each further one falls into a gap the ones before it left, so
+/// a hundred files already show the whole form and thousands fill it in.
+pub(crate) const SEQ: i64 = 1 << 40;
+/// So many files draw the outside of a form. Only the ones after them fill its inside.
+pub(crate) const OUTER: f32 = 3500.0;
+const PRIMES: [u16; 64] = [
+    2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97,
+    101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157, 163, 167, 173, 179, 181, 191, 193,
+    197, 199, 211, 223, 227, 229, 233, 239, 241, 251, 257, 263, 269, 271, 277, 281, 283, 293, 307,
+    311,
+];
 pub(crate) fn unit(x: i64, salt: i64) -> f32 {
+    if x >= SEQ {
+        let step = f64::from(PRIMES[(salt & 63) as usize]).sqrt();
+        return (((x - SEQ) as f64 + 0.5) * step).fract() as f32;
+    }
     (hash(x.wrapping_mul(31).wrapping_add(salt)) >> 40) as f32 / (1u64 << 24) as f32
 }
 fn slot_pos(s: i64, id: i64) -> P {
     let n = SLOTS.len() as i64;
-    let p = SLOTS[(s % n) as usize];
+    let mut p = SLOTS[(s % n) as usize];
+    if s >= OUTER as i64 {
+        // The folds are full: from here on files fill the inside, evenly up to the middle of their part.
+        let mid = if p[1] < -0.12 && p[2] < -0.05 {
+            [0.0, -0.36, -0.45]
+        } else {
+            [0.27 * p[0].signum(), 0.10, 0.0]
+        };
+        let k = unit(s, 71).cbrt();
+        p = std::array::from_fn(|i| mid[i] + (p[i] - mid[i]) * k);
+    }
     if s < n {
         return p;
     }
@@ -106,6 +131,8 @@ fn slot_pos(s: i64, id: i64) -> P {
 const SPINE: i64 = 1_000_000;
 /// How long a full spine is. The brain itself is about 1.9 high.
 const LONG: f32 = 3.3;
+/// How many files a complete vertebra has.
+const BONE: usize = 30;
 /// How many vertebrae a full spine has.
 const LEVELS: usize = 33;
 /// The top folder a file belongs to: the one directly inside the vault, or the vault itself for loose files.
@@ -143,19 +170,13 @@ fn spine(g: &Graph, files: &[usize]) -> Vec<usize> {
 fn column(down: f32) -> P {
     [0.0, -0.64 - down, -0.275 + 0.10 * (down * 1.9).sin()]
 }
-/// How large the body is: a handful of notes is a small brain, not a hollow large one.
-fn grown(g: &Graph) -> f32 {
-    let files = g.nodes.iter().filter(|x| x.id > 0).count() as f32;
-    (files / 600.0).cbrt().clamp(0.3, 1.0)
-}
 /// From the body to the page (seen from the side) or into space.
-fn posed(q: P, flat: bool, s: f32) -> P {
+fn posed(q: P, flat: bool) -> P {
     if flat {
         [-q[2] * 1.15 + q[0] * 0.10, q[1] * 1.15, 0.0]
     } else {
         q
     }
-    .map(|x| x * s)
 }
 /// Points down the middle of the spine, from the neck on. Connections to files in the spine run along them.
 pub fn cord(g: &Graph, style: &str, flat: bool) -> Vec<P> {
@@ -169,7 +190,7 @@ pub fn cord(g: &Graph, style: &str, flat: bool) -> Vec<P> {
             } else {
                 column(k as f32 / 12.0 * LONG)
             };
-            posed(q, flat, grown(g))
+            posed(q, flat)
         })
         .collect()
 }
@@ -401,6 +422,13 @@ pub fn assign_slots(g: &mut Graph, rebalance: bool) {
         .max()
         .unwrap_or(0)
         .max(SPINE);
+    // New files stay among the places in use, so the folds fill up before the inside does.
+    let open = used
+        .iter()
+        .filter(|s| **s < SPINE)
+        .max()
+        .map_or(0, |s| s + 1);
+    let open = (open as usize).max(files.len() * 118 / 100 + 6);
     for (k, i) in fresh.into_iter().enumerate() {
         let id = g.nodes[i].id;
         // A new file without connections joins its vertebra, as long as the spine stays the smaller part.
@@ -429,11 +457,12 @@ pub fn assign_slots(g: &mut Graph, rebalance: bool) {
         {
             std::array::from_fn(|k| s[k] / n)
         } else {
-            SLOTS[(hash(id) % 4000) as usize]
+            SLOTS[hash(id) as usize % open.min(4000)]
         };
         let d = |p: &P| (0..3).map(|k| (p[k] - want[k]).powi(2)).sum::<f32>();
         let best = SLOTS
             .iter()
+            .take(open)
             .enumerate()
             .filter(|(s, _)| !used.contains(&(*s as i64)))
             .min_by(|a, b| d(a.1).total_cmp(&d(b.1)))
@@ -499,7 +528,7 @@ fn ball(i: usize, n: usize, r: f32, flat: bool) -> P {
         let q = r * t.sqrt();
         return [q * a.cos(), q * a.sin(), 0.0];
     }
-    let y = 1.0 - 2.0 * unit(i as i64, 77);
+    let y = 1.0 - 2.0 * unit(SEQ + i as i64, 0);
     let s = (1.0 - y * y).sqrt();
     let q = r * t.cbrt();
     [q * s * a.cos(), q * y, q * s * a.sin()]
@@ -588,10 +617,55 @@ fn shelves(g: &Graph) -> Vec<(i64, Vec<Vec<usize>>)> {
     v.sort_by_key(|(_, x)| std::cmp::Reverse(x.iter().map(|l| l.len()).sum::<usize>()));
     v
 }
-/// Where a document is in a form. The number picks one point of it, and the last value says whether that is one of
-/// its specks (they draw the outline of the form) or the document itself.
+/// Where a file is in a form. The number picks one point of it, and the last value says whether that point is on the
+/// outline of the form or anywhere in it.
 pub(crate) type Form<'a> = Box<dyn Fn(usize, i64, bool) -> P + 'a>;
-fn form<'a>(g: &'a Graph, style: &str, flat: bool, folds: f32) -> Option<Form<'a>> {
+/// The fine lines of a form: each two points are one line, in the colour of the file whose index they carry. What the
+/// number has behind the point says how far the line has faded there, from 0 to 0.45.
+pub(crate) type Lines = Vec<(P, f32)>;
+pub(crate) fn line(out: &mut Lines, i: usize, a: P, b: P) {
+    out.extend([(a, i as f32), (b, i as f32)]);
+}
+/// The light a file leaves behind: a line through these points that fades towards the last one.
+pub(crate) fn trace(out: &mut Lines, i: usize, p: &[P]) {
+    let at = |k: usize| (p[k], i as f32 + 0.45 * k as f32 / (p.len() - 1) as f32);
+    (1..p.len()).for_each(|k| out.extend([at(k - 1), at(k)]));
+}
+fn form<'a>(
+    g: &'a Graph,
+    style: &str,
+    flat: bool,
+    folds: f32,
+    lines: &mut Lines,
+) -> Option<Box<dyn Fn(usize) -> P + 'a>> {
+    // The outline comes first: the best connected files of every subject draw it, the others lie inside.
+    let chart = CHARTS.contains(&style) || matches!(style, "blocks" | "sunburst");
+    let mut key = vec![(0i64, false); g.nodes.len()];
+    let files = g.nodes.iter().filter(|x| x.id > 0).count() as f32;
+    let mut gs = groups(g);
+    gs.iter_mut().for_each(|v| v.retain(|&i| g.nodes[i].id > 0));
+    for (c, v) in gs.iter().enumerate() {
+        for (k, &i) in v.iter().enumerate() {
+            key[i] = if chart {
+                (g.nodes[i].id, false)
+            } else {
+                (
+                    SEQ + (k + c * 10_007) as i64,
+                    (k as f32 + 0.5) / v.len() as f32 * files < OUTER,
+                )
+            };
+        }
+    }
+    let f = points(g, style, flat, folds, lines)?;
+    Some(Box::new(move |i| f(i, key[i].0, key[i].1)))
+}
+fn points<'a>(
+    g: &'a Graph,
+    style: &str,
+    flat: bool,
+    folds: f32,
+    lines: &mut Lines,
+) -> Option<Form<'a>> {
     if !STYLES[14..].contains(&style) {
         return None;
     }
@@ -608,7 +682,7 @@ fn form<'a>(g: &'a Graph, style: &str, flat: bool, folds: f32) -> Option<Form<'a
         .enumerate()
         .for_each(|(k, &i)| age[i] = (k as f32 + 0.5) / all);
     if STYLES[22..].contains(&style) {
-        let f = crate::shapes::form(g, gs, age, style, flat, folds)?;
+        let f = crate::shapes::form(g, gs, age, style, flat, folds, lines)?;
         // On paper every shape is seen from a little above.
         return Some(if flat && !CHARTS.contains(&style) {
             Box::new(move |i, id, speck| {
@@ -652,61 +726,67 @@ fn form<'a>(g: &'a Graph, style: &str, flat: bool, folds: f32) -> Option<Form<'a
                 .map(|v| 0.24 + 0.55 * (v.len() as f32 / gs[0].len() as f32).sqrt())
                 .collect();
             let step = (2.5 / m as f32).min(0.34);
-            Box::new(move |i, id, speck| {
-                let (c, k) = (row[i], unit(id, 2));
-                let t = match speck {
-                    true if k < 0.35 => unit(id, 3),
-                    true => (age[i] + nz(id, 3) * 0.05).clamp(0.0, 1.0),
-                    false => age[i],
-                };
-                let b = t * (BINS - 2) as f32;
-                let (a, f) = (b as usize, b.fract());
-                let top = (high[c][a] * (1.0 - f) + high[c][a + 1] * f) * share[c];
-                let y =
-                    top * if speck && k < 0.72 {
-                        1.0
-                    } else {
-                        unit(id, 4).sqrt()
-                    } + nz(id, 5) * 0.006;
+            let put = move |c: usize, t: f32, y: f32| {
                 let (x, z) = ((t - 0.5) * 3.4, (c as f32 - (m - 1) as f32 / 2.0) * step);
                 if flat {
                     [x, y * 0.8 - z, 0.0]
                 } else {
                     [x, y - 0.35, z]
                 }
+            };
+            for (c, h) in high.iter().enumerate() {
+                for b in 0..BINS - 1 {
+                    let at = |b: usize| put(c, b as f32 / (BINS - 1) as f32, h[b] * share[c]);
+                    line(lines, gs[c][0], at(b), at(b + 1));
+                }
+            }
+            Box::new(move |i, id, speck| {
+                let (c, t) = (row[i], age[i]);
+                let b = t * (BINS - 1) as f32;
+                let (a, f) = ((b as usize).min(BINS - 2), b.fract());
+                let top = (high[c][a] * (1.0 - f) + high[c][a + 1] * f) * share[c];
+                // The ridge itself first, then the slope below it.
+                let y = if speck && unit(id, 2) < 0.45 {
+                    1.0
+                } else {
+                    unit(id, 4).sqrt()
+                };
+                put(c, t, top * y)
             })
         }
         // Two strands wound around each other from the oldest document to the newest, joined by rungs.
-        "helix" => Box::new(move |i, id, speck| {
-            let (k, mut t) = (unit(id, 2), age[i]);
-            let half = if (age[i] * all) as usize % 2 == 0 {
-                0.0
-            } else {
-                PI
-            };
-            let mut r = 0.56;
-            if speck && k < 0.34 {
-                t = (t * 72.0).round() / 72.0;
-                r *= 1.0 - unit(id, 3);
-            } else if speck {
-                t += nz(id, 3) * 0.02;
-            }
-            let (a, thin) = (
-                t * TAU * 3.4 * folds + half,
-                if speck && k < 0.34 { 0.005 } else { 0.035 },
-            );
-            let q = [
-                (t - 0.5) * 3.9,
-                r * a.cos() + nz(id, 5) * thin,
-                r * a.sin() + nz(id, 6) * thin,
-            ];
-            if flat {
-                [q[0], q[1], 0.0]
-            } else {
-                q
-            }
-        }),
-        // The newest documents lie on the rim and everything older sinks towards the throat. Each subject is a sector.
+        "helix" => {
+            let rungs = (all.sqrt() * 1.4).clamp(12.0, 72.0);
+            Box::new(move |i, id, speck| {
+                let (k, mut t) = (unit(id, 2), age[i]);
+                let half = if (age[i] * all) as usize % 2 == 0 {
+                    0.0
+                } else {
+                    PI
+                };
+                let mut r = 0.56;
+                if speck && k < 0.34 {
+                    t = (t * rungs).round() / rungs;
+                    r *= 1.0 - unit(id, 3);
+                }
+                let (a, thin) = (
+                    t * TAU * 3.4 * folds + half,
+                    if speck && k < 0.34 { 0.005 } else { 0.035 },
+                );
+                let q = [
+                    (t - 0.5) * 3.9,
+                    r * a.cos() + nz(id, 5) * thin,
+                    r * a.sin() + nz(id, 6) * thin,
+                ];
+                if flat {
+                    [q[0], q[1], 0.0]
+                } else {
+                    q
+                }
+            })
+        }
+        // Two mouths joined by a throat: the newest documents lie on the upper rim, the oldest on the lower one, and
+        // what lies between them in time is on its way through. Each subject is a sector.
         "funnel" => {
             let want: Vec<f32> = gs
                 .iter()
@@ -716,24 +796,53 @@ fn form<'a>(g: &'a Graph, style: &str, flat: bool, folds: f32) -> Option<Form<'a
             let from: Vec<f32> = (0..m)
                 .map(|c| want[..c].iter().sum::<f32>() / sum * TAU)
                 .collect();
-            Box::new(move |i, id, speck| {
-                let (c, k, mut t) = (row[i], unit(id, 2), age[i]);
-                let mut a = from[c] + (0.03 + 0.94 * unit(g.nodes[i].id, 3)) * want[c] / sum * TAU;
-                if speck && k < 0.6 {
-                    t = ((t * 30.0).floor() + 0.5) / 30.0; // a ring
-                    a += nz(id, 3) * 0.5;
+            const FAR: f32 = 1.85;
+            const NARROW: f32 = 0.27;
+            let rings = (all.sqrt() * 0.32).clamp(3.0, 13.0).round();
+            let spokes = (all.sqrt() * 1.6).clamp(14.0, 64.0).round();
+            // How far along the tunnel and at which angle. The mouths are wider than the throat, so more files lie there.
+            let spot = move |i: usize, id: i64, speck: bool| {
+                let (c, q) = (row[i], 2.0 * age[i] - 1.0);
+                let mut l = q.signum() * q.abs().powf(0.56);
+                let mut a = from[c] + (0.02 + 0.96 * unit(id, 3)) * want[c] / sum * TAU;
+                if speck && unit(id, 2) < 0.6 {
+                    l = (l * rings).round() / rings;
                 } else if speck {
-                    a = (a / TAU * 60.0).round() / 60.0 * TAU; // a line down into the throat
-                    t = (t + nz(id, 3) * 0.12).clamp(0.0, 1.0);
+                    a = (a / TAU * spokes).round() / spokes * TAU;
                 }
-                a += (1.0 - t) * 1.6;
-                let r = 0.09 + 1.6 * t.powf(1.5);
-                let y = 0.55 - 1.75 * (1.0 - t).powf(2.6);
+                (l, a)
+            };
+            let put = move |l: f32, a: f32, near: f32| -> P {
+                let a = a + 2.1 * l.signum() * (1.0 - l.abs()).powi(2);
+                let l = l * FAR;
+                let r = (l * l + NARROW * NARROW).sqrt() * near;
+                let y = 1.85 * NARROW * (l / NARROW).asinh();
                 if flat {
-                    [r * a.cos(), r * a.sin(), 0.0]
+                    [r * a.cos(), y * 0.95 - r * a.sin() * 0.34, 0.0]
                 } else {
                     [r * a.cos(), y, r * a.sin()]
                 }
+            };
+            // The light of the files is drawn towards the throat.
+            let on: Vec<(usize, i64)> = gs
+                .iter()
+                .enumerate()
+                .flat_map(|(c, v)| {
+                    v.iter()
+                        .enumerate()
+                        .map(move |(k, &i)| (i, SEQ + (k + c * 10_007) as i64))
+                })
+                .collect();
+            for &(i, id) in on.iter().step_by(on.len().div_ceil(420).max(1)) {
+                let (l, a) = spot(i, id, true);
+                let p: Vec<P> = (0..=9)
+                    .map(|k| put(l * (1.0 - 0.055 * k as f32), a, 1.0))
+                    .collect();
+                trace(lines, i, &p);
+            }
+            Box::new(move |i, id, speck| {
+                let (l, a) = spot(i, id, speck);
+                put(l, a, if speck { 1.0 } else { 0.94 + 0.05 * nz(id, 5) })
             })
         }
         // Folders as blocks, as large as what they hold. In 3D they are towers: the higher, the more recently changed.
@@ -747,7 +856,14 @@ fn form<'a>(g: &'a Graph, style: &str, flat: bool, folds: f32) -> Option<Form<'a
                 [-a / 2.0, -b / 2.0, a, b],
                 &mut plots,
             );
-            let mut at = vec![([0f32; 4], 0f32, 0f32, 0f32); n];
+            let put = move |x: f32, up: f32, z: f32| {
+                if flat {
+                    [x, -z, 0.0]
+                } else {
+                    [x, up - 0.6, z]
+                }
+            };
+            let mut at = vec![[0f32; 3]; n];
             for ((_, list), [x, y, a, b]) in tops.iter().zip(plots) {
                 let (gap, mut inner) = (0.05f32.min(a * 0.12).min(b * 0.12), vec![]);
                 share(
@@ -759,50 +875,49 @@ fn form<'a>(g: &'a Graph, style: &str, flat: bool, folds: f32) -> Option<Form<'a
                     let gap = 0.014f32.min(a * 0.1).min(b * 0.1);
                     let r = [x + gap, y + gap, a - 2.0 * gap, b - 2.0 * gap];
                     let new = l.iter().map(|&i| age[i]).sum::<f32>() / l.len() as f32;
-                    let cols =
-                        ((l.len() as f32 * r[2] / r[3]).sqrt().ceil() as usize).clamp(1, l.len());
-                    let rows = l.len().div_ceil(cols) as f32;
+                    // The files fill the tower floor by floor from the roof down, all equally far apart.
+                    let (w, d) = (r[2], r[3]);
+                    let high = if flat {
+                        0.0
+                    } else {
+                        (0.10 + 1.5 * new * new).min(3.5 * (w * d).sqrt())
+                    }; // no tall towers for a handful of files
+                    let mut s = (w * d / l.len() as f32).sqrt();
+                    if !flat {
+                        s = s.min(w.min(d)).max((w * d * high / l.len() as f32).cbrt());
+                    }
+                    let cols = ((w / s).round() as usize).max(1);
+                    let rows = if flat {
+                        l.len().div_ceil(cols)
+                    } else {
+                        ((d / s).round() as usize).max(1)
+                    };
+                    let floors = l.len().div_ceil(cols * rows);
+                    let part = |k: usize, of: usize| (k as f32 + 0.5) / of as f32;
                     for (k, &i) in l.iter().enumerate() {
-                        at[i] = (
-                            r,
-                            0.10 + 1.5 * new * new,
-                            ((k % cols) as f32 + 0.5) / cols as f32,
-                            ((k / cols) as f32 + 0.5) / rows,
+                        at[i] = put(
+                            r[0] + w * part(k % cols, cols),
+                            high * (1.0 - (k / (cols * rows)) as f32 / floors as f32),
+                            r[1] + d * part(k / cols % rows, rows),
                         );
+                    }
+                    let corner = |k: usize, up: f32| {
+                        put(
+                            r[0] + if k % 4 == 1 || k % 4 == 2 { w } else { 0.0 },
+                            up,
+                            r[1] + if k % 4 > 1 { d } else { 0.0 },
+                        )
+                    };
+                    for k in 0..4 {
+                        line(lines, l[0], corner(k, high), corner(k + 1, high));
+                        if !flat {
+                            line(lines, l[0], corner(k, 0.0), corner(k + 1, 0.0));
+                            line(lines, l[0], corner(k, 0.0), corner(k, high));
+                        }
                     }
                 }
             }
-            Box::new(move |i, id, speck| {
-                let ([x, y, a, b], h, mut u, mut v) = at[i];
-                let (mut up, k, t) = (h, unit(id, 2), unit(id, 3));
-                if speck {
-                    let side = if t * (a + b) < a {
-                        (unit(id, 5), if unit(id, 4) < 0.5 { 0.0 } else { 1.0 })
-                    } else {
-                        (if unit(id, 4) < 0.5 { 0.0 } else { 1.0 }, unit(id, 5))
-                    };
-                    if k < 0.45 {
-                        (u, v) = side; // the outline of the roof
-                    } else if k < 0.85 && !flat {
-                        (u, v) = side;
-                        // Walls are drawn as floors, and the corners as edges.
-                        if unit(id, 6) < 0.3 {
-                            (u, v) = (u.round(), v.round());
-                            up *= unit(id, 7);
-                        } else {
-                            up = (unit(id, 7) * h / 0.075).floor() * 0.075;
-                        }
-                    } else {
-                        (u, v) = (t, unit(id, 5));
-                    }
-                }
-                let (x, z) = (x + a * u, y + b * v);
-                if flat {
-                    [x, -z, 0.0]
-                } else {
-                    [x, up - 0.45, z]
-                }
-            })
+            Box::new(move |i, _, _| at[i])
         }
         // Rings are levels of folders, and every ray outside them is a document, as long as it is well connected.
         "sunburst" => {
@@ -817,7 +932,26 @@ fn form<'a>(g: &'a Graph, style: &str, flat: bool, folds: f32) -> Option<Form<'a
             let tops = shelves(g);
             let gap = 0.035f32.min(1.5 / tops.len().max(1) as f32);
             let turn = TAU - gap * tops.len() as f32;
-            let mut at = vec![([0f32; 2], [0f32; 2], 0f32); n];
+            let put = move |r: f32, a: f32| {
+                if flat {
+                    [r * a.cos(), r * a.sin(), 0.0]
+                } else {
+                    [r * a.cos(), 0.42 * (r - 0.92).max(0.0), r * a.sin()]
+                }
+            };
+            // A piece of a ring, drawn as closely set lines.
+            let arc = |lines: &mut Lines, i: usize, r: [f32; 2], from: f32, wide: f32| {
+                let steps = (wide * 36.0).ceil().max(2.0) as usize;
+                let at = |k: usize| from + wide * k as f32 / steps as f32;
+                for q in 0..=5 {
+                    let r = r[0] + (r[1] - r[0]) * q as f32 / 5.0;
+                    (0..steps).for_each(|k| line(lines, i, put(r, at(k)), put(r, at(k + 1))));
+                }
+                for a in [from, from + wide] {
+                    line(lines, i, put(r[0], a), put(r[1], a));
+                }
+            };
+            let mut at = vec![[0f32; 3]; n];
             let mut a = 0.0;
             for (_, list) in &tops {
                 let from = a;
@@ -834,44 +968,23 @@ fn form<'a>(g: &'a Graph, style: &str, flat: bool, folds: f32) -> Option<Form<'a
                         } else {
                             half + k / 2
                         };
-                        at[i] = (
-                            [from, wide],
-                            [a + w * 0.03, w * 0.94],
-                            a + w * (0.03 + 0.94 * (s as f32 + 0.5) / l.len() as f32),
-                        );
+                        let a = a + w * (0.03 + 0.94 * (s as f32 + 0.5) / l.len() as f32);
+                        let long = 0.98 + 0.76 * (g.nodes[i].degree as f32 / most).sqrt();
+                        at[i] = put(long, a);
+                        line(lines, i, put(0.92, a), at[i]);
                     }
+                    arc(lines, l[0], [0.66, 0.88], a + w * 0.03, w * 0.94);
                     a += w;
                 }
+                arc(lines, list[0][0], [0.40, 0.62], from, wide);
                 a = from + wide + gap;
             }
-            Box::new(move |i, id, speck| {
-                let (top, own, mut a) = at[i];
-                let (k, t) = (unit(id, 2), unit(id, 3));
-                let long = 0.92 + 0.10 + 0.72 * (g.nodes[i].degree as f32 / most).sqrt();
-                let mut r = long;
-                if speck && k < 0.22 {
-                    (a, r) = (
-                        top[0] + top[1] * t,
-                        0.40 + 0.030 * (unit(id, 4) * 6.0).floor(),
-                    );
-                } else if speck && k < 0.46 {
-                    (a, r) = (
-                        own[0] + own[1] * t,
-                        0.63 + 0.030 * (unit(id, 4) * 8.0).floor(),
-                    );
-                } else if speck {
-                    r = 0.92 + (long - 0.92) * t;
-                }
-                if flat {
-                    [r * a.cos(), r * a.sin(), 0.0]
-                } else {
-                    [r * a.cos(), 0.42 * (r - 0.92).max(0.0), r * a.sin()]
-                }
-            })
+            Box::new(move |i, _, _| at[i])
         }
         // The best connected third is the planet, the rest circles it: one band of rings for every subject.
         "planet" => {
             let mut spot = vec![(false, 0f32, 0f32, 0f32); n];
+            let groove = (0.45 / all.sqrt()).max(0.0125);
             let core: usize = gs.iter().map(|v| v.len().div_ceil(3)).sum();
             let rest = (by.len() - core).max(1) as f32;
             let (mut k, mut r) = (0, 0.98);
@@ -888,30 +1001,22 @@ fn form<'a>(g: &'a Graph, style: &str, flat: bool, folds: f32) -> Option<Form<'a
                 }
                 let wide = 0.80 * (v.len() - cut) as f32 / rest;
                 for &i in &v[cut..] {
-                    let id = g.nodes[i].id;
-                    spot[i] = (
-                        false,
-                        r + wide * 0.86 * unit(id, 3),
-                        unit(id, 4) * TAU,
-                        wide,
-                    );
+                    spot[i] = (false, r, 0.0, wide);
                 }
                 r += wide;
             }
             Box::new(move |i, id, speck| {
                 let (ball, mut u, mut a, wide) = spot[i];
-                if speck {
-                    a += nz(id, 3) * if ball { 0.35 } else { 0.9 };
+                if !ball {
                     // Fine grooves, so the bands look like rings and not like fog.
-                    u = if ball {
-                        (u + nz(id, 4) * 0.05).clamp(-1.0, 1.0)
-                    } else {
-                        ((u + nz(id, 4) * wide * 0.25) / 0.0125).round() * 0.0125
-                    };
+                    u = ((u + wide * 0.86 * unit(id, 3)) / groove).round() * groove;
+                    a = unit(id, 4) * TAU;
                 }
                 let [x, y, z] = if ball {
-                    let q = (1.0 - u * u).sqrt() * 0.64;
-                    [q * a.cos(), u * 0.64, q * a.sin()]
+                    // The planet is a shell first and solid later.
+                    let r = 0.64 * if speck { 1.0 } else { unit(id, 5).cbrt() };
+                    let q = (1.0 - u * u).sqrt() * r;
+                    [q * a.cos(), u * r, q * a.sin()]
                 } else {
                     [u * a.cos(), nz(id, 5) * 0.004, u * a.sin()]
                 };
@@ -931,13 +1036,12 @@ fn form<'a>(g: &'a Graph, style: &str, flat: bool, folds: f32) -> Option<Form<'a
                 if Some(i) == sun {
                     return [0.0; 3];
                 }
-                let own = g.nodes[i].id;
                 let c = row[i] as f32;
                 let (y, a) = (1.0 - 2.0 * ((c * 0.618_034 + 0.5).fract()), c * 2.399_96);
                 let q = (1.0 - y * y).sqrt();
                 let lean = [q * a.cos(), y, q * a.sin()];
                 let mut d: P =
-                    std::array::from_fn(|j| lean[j] * 0.45 + nz(own, 11 + j as i64 * 2) * 1.5);
+                    std::array::from_fn(|j| lean[j] * 0.45 + nz(id, 11 + j as i64 * 2) * 1.5);
                 if flat {
                     d[2] = 0.0;
                 }
@@ -958,11 +1062,11 @@ fn form<'a>(g: &'a Graph, style: &str, flat: bool, folds: f32) -> Option<Form<'a
                     };
                 }
                 let r = if speck {
-                    far * (1.0 - 0.72 * unit(id, 3).powi(2))
-                } else {
                     far
+                } else {
+                    far * (1.0 - 0.72 * unit(id, 3).powi(2))
                 };
-                let soft = if speck { 0.014 + 0.02 * r } else { 0.0 };
+                let soft = 0.01 + 0.02 * r;
                 std::array::from_fn(|j| {
                     if flat && j == 2 {
                         0.0
@@ -1052,9 +1156,8 @@ const WORLDS: [&str; 20] = [
     "tornado",
 ];
 /// Every subject as a universe of its own, all in the shape `of`, or each in another one when `of` is empty.
-fn worlds(g: &Graph, of: &str, flat: bool, folds: f32, fine: bool) -> (Vec<P>, Vec<(P, usize)>) {
+fn worlds(g: &Graph, of: &str, flat: bool, folds: f32, lines: &mut Lines) -> Vec<P> {
     let mut p = vec![[0f32; 3]; g.nodes.len()];
-    let mut dots = vec![];
     let mut gs: Vec<Vec<usize>> = groups(g)
         .into_iter()
         .map(|v| {
@@ -1070,7 +1173,7 @@ fn worlds(g: &Graph, of: &str, flat: bool, folds: f32, fine: bool) -> (Vec<P>, V
         gs.push(rest);
     }
     if gs.is_empty() {
-        return (p, dots);
+        return p;
     }
     let most = gs.iter().map(|v| v.len()).max().unwrap_or(1) as f32;
     let r: Vec<f32> = gs
@@ -1169,17 +1272,11 @@ fn worlds(g: &Graph, of: &str, flat: bool, folds: f32, fine: bool) -> (Vec<P>, V
             std::array::from_fn(|k| c[n][k] + (q[k] * s).clamp(-r[n], r[n]))
         };
         v.iter().zip(&own).for_each(|(&i, q)| p[i] = put(q));
-        if fine {
-            // A small part of the vault may not take the specks of all of it.
-            let few = specks(&sub, of, flat, folds, &own);
-            let (max, step) = (400 + 60_000 * v.len() / g.nodes.len(), few.len());
-            dots.extend(
-                few.iter()
-                    .enumerate()
-                    .filter(|(k, _)| step <= max || k * max / step != (k + 1) * max / step)
-                    .map(|(_, (q, i))| (put(q), v[*i])),
-            );
-        }
+        lines.extend(
+            guides(&sub, of, flat, folds)
+                .iter()
+                .map(|(q, i)| (put(q), v[*i as usize] as f32 + i.fract())),
+        );
     }
     let mut sum: HashMap<i64, (P, f32)> = HashMap::new();
     for (i, x) in g.nodes.iter().enumerate().filter(|(_, x)| x.id > 0) {
@@ -1192,18 +1289,18 @@ fn worlds(g: &Graph, of: &str, flat: bool, folds: f32, fine: bool) -> (Vec<P>, V
             p[i] = s.map(|v| v / w);
         }
     }
-    (p, dots)
+    p
 }
 pub fn compute(g: &Graph, style: &str, flat: bool, folds: f32) -> Vec<P> {
     let n = g.nodes.len();
     let mut p = vec![[0f32; 3]; n];
     if let Some(of) = style.strip_prefix("multiverse") {
-        return worlds(g, of.trim_start_matches(':'), flat, folds, false).0;
+        return worlds(g, of.trim_start_matches(':'), flat, folds, &mut vec![]);
     }
-    if let Some(f) = form(g, style, flat, folds) {
+    if let Some(f) = form(g, style, flat, folds, &mut vec![]) {
         let mut sum: HashMap<i64, (P, f32)> = HashMap::new();
         for (i, x) in g.nodes.iter().enumerate().filter(|(_, x)| x.id > 0) {
-            p[i] = f(i, x.id, false);
+            p[i] = f(i);
             let e = sum.entry(x.folder).or_default();
             (0..3).for_each(|k| e.0[k] += p[i][k]);
             e.1 += 1.0;
@@ -1415,6 +1512,10 @@ pub fn compute(g: &Graph, style: &str, flat: bool, folds: f32) -> Vec<P> {
             for (i, x) in g.nodes.iter().enumerate().filter(|(_, x)| x.id > 0) {
                 by.entry(-bone(g, x)).or_default().push(i);
             }
+            if by.len() < 2 {
+                // Everything in one folder: then every subject is a beam.
+                by = (0..).map(|c| i64::MAX - c).zip(groups(g)).collect();
+            }
             let m = by.len();
             for (c, (id, v)) in by.into_iter().enumerate() {
                 let (y, a) = (1.0 - 2.0 * (c as f32 + 0.5) / m as f32, c as f32 * 2.399_96);
@@ -1555,123 +1656,29 @@ pub fn compute(g: &Graph, style: &str, flat: bool, folds: f32) -> Vec<P> {
             }
         }
         _ => {
-            return brain(g, flat, false).0;
+            return brain(g, flat);
         }
     }
     p
 }
 
-/// The most specks one document can have.
-const GRAIN: usize = 26;
-/// How many fine specks a document has besides its own dot: the longer it is, the more.
-fn grain(n: &Node) -> usize {
-    if n.id > 0 {
-        (4.0 + 3.2 * (n.size.max(0) as f32 / 300.0).ln_1p()).min(GRAIN as f32) as usize
-    } else {
-        0
-    }
-}
-/// How many specks each document gets, shared out so that small vaults look rich and large ones stay fast.
-fn amounts(g: &Graph) -> Vec<usize> {
-    let all: usize = g.nodes.iter().map(grain).sum();
-    let k = (90_000.0 / all.max(1) as f32).min(6.0);
-    g.nodes
-        .iter()
-        .map(|n| (grain(n) as f32 * k).round() as usize)
-        .collect()
-}
 /// How far a spiral has turned at this distance from its core.
 fn wind(r: f32) -> f32 {
     3.1 * (1.0 + 3.0 * r).ln()
 }
-/// Specks around the documents at `p`, each with the index of its document. They give every style its grain:
-/// they lie along an arm, a beam or a connection, whatever the style is made of.
-pub fn specks(g: &Graph, style: &str, flat: bool, folds: f32, p: &[P]) -> Vec<(P, usize)> {
+/// The fine lines a style is drawn with besides its files, such as the edges of a block or the crest of a mountain.
+pub fn guides(g: &Graph, style: &str, flat: bool, folds: f32) -> Lines {
+    let mut out = vec![];
     if let Some(of) = style.strip_prefix("multiverse") {
-        return worlds(g, of.trim_start_matches(':'), flat, folds, true).1;
-    }
-    if style == "calendar" {
-        return vec![]; // the window draws the days as tiles
-    }
-    if style == "brain" {
-        return brain(g, flat, true).1;
-    }
-    let (many, mut out) = (amounts(g), vec![]);
-    if let Some(f) = form(g, style, flat, folds) {
-        for (i, x) in g.nodes.iter().enumerate() {
-            out.extend((0..many[i]).map(|s| (f(i, x.id + (s as i64 + 1) * 0x5bd1e995, true), i)));
-        }
-        return out;
-    }
-    let near = adjacency(g);
-    for v in groups(g) {
-        let arms = if v.len() > 60 { 3 } else { 2 };
-        for (k, &i) in v.iter().enumerate() {
-            let q = p[i];
-            let far = q.iter().map(|x| x * x).sum::<f32>().sqrt();
-            let root = g.idx.get(&bone(g, &g.nodes[i])).map_or([0.0; 3], |&b| p[b]);
-            for s in 0..many[i] {
-                let id = g.nodes[i].id + (s as i64 + 1) * 0x5bd1e995;
-                let nz = |j| (unit(id, j) + unit(id, j + 9) + unit(id, j + 18)) / 1.5 - 1.0;
-                let t = unit(id, 1);
-                if style == "galaxy" {
-                    let (y, z) = if flat { (q[1], 0.0) } else { (q[2], q[1]) };
-                    let r = (far + nz(2) * 0.20).abs().max(0.03);
-                    let a = y.atan2(q[0]) + wind(r) - wind(far) + nz(3) * 0.09;
-                    let h = z + nz(4) * (0.14 * (-r * 3.0).exp() + 0.012);
-                    out.push((
-                        if flat {
-                            [r * a.cos(), r * a.sin(), 0.0]
-                        } else {
-                            [r * a.cos(), h, r * a.sin()]
-                        },
-                        i,
-                    ));
-                    continue;
-                }
-                let (to, t, soft) = match style {
-                    "burst" => (root, t * t * 0.96, 0.012 + 0.03 * unit(id, 5)),
-                    // What circles the sun has its path drawn instead.
-                    "core" if far > 1.34 => break,
-                    "core" => ([0.0; 3], t * t * 0.8, 0.010 + 0.03 * unit(id, 5)),
-                    // A third of the stars gather in the core of their galaxy.
-                    "galaxies" if unit(id, 3) < 0.34 => (p[v[0]], 1.0 - 0.45 * t * t, 0.03),
-                    "galaxies" => (p[v[(k + arms).min(v.len() - 1)]], t, 0.035),
-                    "cosmos" => {
-                        let hub = (unit(id, 2).powi(3) * (k + 1) as f32) as usize;
-                        (p[v[hub.min(k)]], t * t, 0.03)
-                    }
-                    _ => match near[i].len() {
-                        0 => (q, 0.0, 0.03),
-                        m => (
-                            p[near[i][(unit(id, 2) * m as f32) as usize % m].0 as usize],
-                            t * t * 0.5,
-                            0.016,
-                        ),
-                    },
-                };
-                let mut d: P = std::array::from_fn(|j| {
-                    q[j] + (to[j] - q[j]) * t + nz(6 + j as i64 * 2) * soft
-                });
-                if flat {
-                    d[2] = 0.0;
-                }
-                out.push((d, i));
-            }
-        }
+        worlds(g, of.trim_start_matches(':'), flat, folds, &mut out);
+    } else {
+        form(g, style, flat, folds, &mut out);
     }
     out
 }
-fn brain(g: &Graph, flat: bool, fine: bool) -> (Vec<P>, Vec<(P, usize)>) {
+fn brain(g: &Graph, flat: bool) -> Vec<P> {
     let n = g.nodes.len();
     let mut p = vec![[0f32; 3]; n];
-    let mut dots: Vec<(P, usize)> = vec![];
-    let mut left = if fine { amounts(g) } else { vec![0; n] };
-    // The spine carries the whole back, so its files get more specks.
-    for (l, x) in left.iter_mut().zip(&g.nodes) {
-        *l *= if x.slot >= SPINE { 3 } else { 1 };
-    }
-    let most = left.iter().max().map_or(1, |m| m + 1);
     for (i, x) in g.nodes.iter().enumerate().filter(|(_, x)| x.id > 0) {
         p[i] = slot_pos(x.slot.max(0), x.id);
     }
@@ -1703,27 +1710,16 @@ fn brain(g: &Graph, flat: bool, fine: bool) -> (Vec<P>, Vec<(P, usize)>) {
     for ((id, mut v), n) in bones.into_iter().zip(room) {
         fixed.insert(-id, mid(first as f32 + (n - 1) as f32 / 2.0));
         v.sort_by_key(|&i| g.nodes[i].slot);
-        let (rows, rounds) = (v.len().div_ceil(n), most);
-        for round in 0..rounds {
-            for (j, &i) in v.iter().enumerate() {
-                if round > left[i] {
-                    continue;
-                }
-                let l = first + j % n;
-                let id = g.nodes[i].id + round as i64 * 0x5bd1e995;
-                let (c, u) = (mid(l as f32), (l as f32 + 0.5) / levels as f32);
-                let q = if round > 0 && !flat && unit(id, 29) < 0.74 {
-                    back(l as f32 * h / LONG, h, id)
-                } else {
-                    vertebra(j / n + round * rows, rows * most, l, u, h, id)
-                };
-                let q = std::array::from_fn(|a| c[a] + q[a]);
-                if round == 0 {
-                    p[i] = q;
-                } else {
-                    dots.push((q, i));
-                }
-            }
+        for (j, &i) in v.iter().enumerate() {
+            let (l, k) = (first + j % n, j / n);
+            let (c, u) = (mid(l as f32), (l as f32 + 0.5) / levels as f32);
+            // The vertebra comes first. When it is complete, most further files form the back around it.
+            let q = if k >= BONE && k % 4 != 0 && !flat {
+                back(l as f32 * h / LONG, h, SEQ + (k + l * 4001) as i64)
+            } else {
+                vertebra(k, v.len().div_ceil(n), l, u, h, SEQ + (k + l * 4001) as i64)
+            };
+            p[i] = std::array::from_fn(|a| c[a] + q[a]);
         }
         first += n;
     }
@@ -1752,40 +1748,6 @@ fn brain(g: &Graph, flat: bool, fine: bool) -> (Vec<P>, Vec<(P, usize)>) {
         (0..3).for_each(|k| e.0[k] += p[i][k]);
         e.1 += 1.0;
     }
-    if fine {
-        // The rest of the cortex: each free place goes to the nearest document, until that has as many as its length allows.
-        let files: Vec<usize> = (0..n)
-            .filter(|&i| g.nodes[i].id > 0 && g.nodes[i].slot < SPINE)
-            .collect();
-        let used: HashSet<i64> = files.iter().map(|&i| g.nodes[i].slot).collect();
-        let size = 0.12 * (900.0 / files.len().max(1) as f32).sqrt().max(1.0);
-        let cell = |q: &P| q.map(|x| (x / size).floor() as i32);
-        let mut near: HashMap<[i32; 3], Vec<usize>> = HashMap::new();
-        files
-            .iter()
-            .for_each(|&i| near.entry(cell(&p[i])).or_default().push(i));
-        for (_, q) in SLOTS
-            .iter()
-            .enumerate()
-            .filter(|(s, _)| !used.contains(&(*s as i64)))
-        {
-            let c = cell(q);
-            let d = |i: usize| (0..3).map(|k| (p[i][k] - q[k]).powi(2)).sum::<f32>();
-            let around = (0..27)
-                .filter_map(|k| {
-                    near.get(&[c[0] + k % 3 - 1, c[1] + k / 3 % 3 - 1, c[2] + k / 9 - 1])
-                })
-                .flatten();
-            if let Some(&i) = around
-                .filter(|&&i| left[i] > 0)
-                .min_by(|a, b| d(**a).total_cmp(&d(**b)))
-            {
-                left[i] -= 1;
-                dots.push((*q, i));
-            }
-        }
-    }
-    let s = grown(g);
     let place = |i: usize, mut q: P| {
         // The head is drawn half as large again as the spine it sits on.
         let x = &g.nodes[i];
@@ -1797,13 +1759,12 @@ fn brain(g: &Graph, flat: bool, fine: bool) -> (Vec<P>, Vec<(P, usize)>) {
             let neck = [0.0, -0.62, -0.2];
             q = std::array::from_fn(|k| neck[k] + (q[k] - neck[k]) * 1.5);
         }
-        posed(q, flat, s)
+        posed(q, flat)
     };
     p.iter_mut()
         .enumerate()
         .for_each(|(i, q)| *q = place(i, *q));
-    dots.iter_mut().for_each(|d| d.0 = place(d.1, d.0));
-    (p, dots)
+    p
 }
 
 fn adjacency(g: &Graph) -> Vec<Vec<(u32, f32)>> {
@@ -2160,12 +2121,6 @@ mod tests {
                     .map(|c| of(c as i64).iter().filter(|q| near(q) == c).count())
                     .sum::<usize>();
                 assert!(own > 390, "{style} mixes its universes: {own}");
-                for (q, _) in specks(&g, style, flat, 1.0, &p) {
-                    assert!(
-                        q.iter().all(|x| x.is_finite() && x.abs() < 4.5),
-                        "{style} loses specks"
-                    );
-                }
             }
         }
     }
@@ -2194,28 +2149,11 @@ mod tests {
         // Each folder is one stretch of the spine, below the one made before it.
         let y = |f: i64| p[g.idx[&f]][1];
         assert!((3..=6).all(|f| y(-f) < y(1 - f)));
-        // Every speck belongs to a document, and an empty vault has none.
-        let dots = specks(&g, "brain", false, 1.0, &p);
-        for s in STYLES {
-            for flat in [false, true] {
-                let p = compute(&g, s, flat, 1.0);
-                let d = specks(&g, s, flat, 1.0, &p);
-                assert!(
-                    d.iter()
-                        .all(|(q, i)| g.nodes[*i].id > 0 && q.iter().all(|x| x.abs() < 9.0)),
-                    "{s}"
-                );
-            }
-        }
-        assert!(
-            dots.len() > 1500
-                && dots
-                    .iter()
-                    .all(|(q, i)| g.nodes[*i].id > 0 && q.iter().all(|x| x.is_finite()))
-        );
+        // A form is never drawn by anything but files, and an empty vault has none.
         assert!(STYLES
             .iter()
-            .all(|s| specks(&Graph::default(), s, false, 1.0, &[]).is_empty()));
+            .all(|s| compute(&Graph::default(), s, false, 1.0).is_empty()
+                && guides(&Graph::default(), s, false, 1.0).is_empty()));
         let before: Vec<i64> = g.nodes.iter().map(|n| n.slot).collect();
         assign_slots(&mut g, false);
         assert_eq!(before, g.nodes.iter().map(|n| n.slot).collect::<Vec<_>>());
@@ -2228,14 +2166,50 @@ mod tests {
             for s in STYLES {
                 for folds in [0.2, 1.0, 3.0] {
                     let p = compute(&g, s, false, folds);
-                    let d = specks(&g, s, false, folds, &p);
+                    let d = guides(&g, s, false, folds);
                     let ok = |q: &P| q.iter().all(|x| x.is_finite() && x.abs() < 9.0);
                     assert!(
-                        p.iter().all(ok) && d.iter().all(|(q, _)| ok(q)),
+                        p.iter().all(ok)
+                            && d.len() % 2 == 0
+                            && d.iter().all(|(q, i)| ok(q) && g.nodes[*i as usize].id > 0),
                         "{s} {n} {folds}"
                     );
                 }
             }
+        }
+    }
+    #[test]
+    fn a_form_is_full_size_from_the_start_and_fills_from_the_outside() {
+        let size = |p: &[P]| -> P {
+            std::array::from_fn(|k| {
+                let v = || p.iter().map(|q| q[k]);
+                v().fold(f32::MIN, f32::max) - v().fold(f32::MAX, f32::min)
+            })
+        };
+        // How many files lie well inside a ball or a brain.
+        let inside = |s: &str, n: i64| {
+            let mut g = sample(n);
+            assign_slots(&mut g, false);
+            let p = compute(&g, s, false, 1.0);
+            let deep = (0..n as usize)
+                .filter(|&i| match s {
+                    "brain" => g.nodes[i].slot < SPINE && g.nodes[i].slot >= OUTER as i64,
+                    _ => dist(&p[i], &[0.0; 3]) < 1.2,
+                })
+                .count();
+            let body: Vec<P> = (0..n as usize)
+                .filter(|&i| s != "brain" || g.nodes[i].slot < SPINE)
+                .map(|i| p[i])
+                .collect();
+            (size(&body), deep)
+        };
+        for s in ["globe", "brain"] {
+            let ((few, a), (many, b)) = (inside(s, 100), inside(s, 6000));
+            assert!(
+                (0..3).all(|k| few[k] > many[k] * 0.8),
+                "{s} {few:?} {many:?}"
+            );
+            assert!(a == 0 && b > 300, "{s} {a} {b}");
         }
     }
     #[test]

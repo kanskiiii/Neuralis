@@ -4,7 +4,7 @@
   import { rpc, fileUrl } from '../lib/api'
   import { EDGE_LABEL, KINDS } from '../lib/graph'
   import { showPath, ask, closeTab, engine, focus, graph, newNote, open, prompt, reveal, run, select, st, toast, loadOverview } from '../lib/state.svelte'
-  import { clusterColor } from '../lib/looks.svelte'
+  import { clusterColor, inkColor } from '../lib/looks.svelte'
   import { KIND_ICON } from '../lib/icons'
   import { date, dirOf, num, size, time, when } from '../lib/format'
   import { lens } from '../lib/lens'
@@ -54,7 +54,7 @@
     <div class="acts"><button class="btn sm" onclick={group}><Layers size={13} />Make a group</button>
       {#if st.multi.length === 2}<button class="btn sm" title="Light up what lies between them" onclick={() => showPath(st.multi[0], st.multi[1])}><Route size={13} />How are they connected?</button><button class="btn sm" onclick={async () => { const [a, b] = st.multi; const l = await prompt('Connect these two', 'relates to', 'How are they related?', 'Connect'); if (l !== null && (await run('edge.add', { a, b, rel: l }))) toast('Connected', 'ok') }}><Link2 size={13} />Connect</button>{/if}
       <button class="btn sm bad" onclick={() => del(st.multi.filter((x) => x > 0))}><Trash2 size={13} />Delete</button></div>
-    <div class="scroll grow">{#each st.multi.slice(0, 300) as id}{@const n = graph.get(id)}{#if n}{@const I = KIND_ICON[KINDS[n.kind]]}<div class="item"><span class="ki" style:color={clusterColor(n.cluster)}><I size={14} /></span><button class="cut grow" onclick={() => select(id, { fly: true })}>{n.name}</button><button class="ib sm" aria-label="Remove {n.name} from the selection" onclick={() => { st.multi = st.multi.filter((x) => x !== id); st.sel = st.multi[0] ?? 0; focus() }}><X size={13} /></button></div>{/if}{/each}</div>
+    <div class="scroll grow">{#each st.multi.slice(0, 300) as id}{@const n = graph.get(id)}{#if n}{@const I = KIND_ICON[KINDS[n.kind]]}<div class="item"><span class="ki" style:color={inkColor(n.cluster)}><I size={14} /></span><button class="cut grow" onclick={() => select(id, { fly: true })}>{n.name}</button><button class="ib sm" aria-label="Remove {n.name} from the selection" onclick={() => { st.multi = st.multi.filter((x) => x !== id); st.sel = st.multi[0] ?? 0; focus() }}><X size={13} /></button></div>{/if}{/each}</div>
   {:else if c}
     {@const I = KIND_ICON[KIND] ?? KIND_ICON.other}
     <div class="hd"><span class="ki" style:color={c.color || clusterColor(graph.get(c.id)?.cluster ?? 0)}><I size={18} /></span><span class="grow"></span>
@@ -79,7 +79,7 @@
         {#each versions as v}<div class="item"><span class="grow col"><span>{date(v.ts)}, {time(v.ts)}</span><span class="faint">{size(v.size)}, before a change by {v.source === 'user' ? 'you' : v.source.replace('ai:', '')}</span></span><button class="btn sm" onclick={() => (st.dialog = { kind: 'version', v, id: c.id, name: c.name })}>View</button></div>{/each}
       {:else}
         {#each shown.slice(0, more) as r (r.id + r.kind)}{@const J = KIND_ICON[r.type] ?? KIND_ICON.other}
-          <div class="rel" class:sug={r.status === 'pending'}><span class="ki" style:color={clusterColor(graph.get(r.id)?.cluster ?? 0)}><J size={14} /></span>
+          <div class="rel" class:sug={r.status === 'pending'}><span class="ki" style:color={inkColor(graph.get(r.id)?.cluster ?? 0)}><J size={14} /></span>
             <button class="grow col" onclick={() => select(r.id, { fly: true })} ondblclick={() => open(r.id, r.name)}><span class="cut">{r.name}</span><span class="faint why">{r.rel && r.edge ? `${r.rel}. ` : ''}{told(r.why) || EDGE_LABEL[r.kind]}{#if r.provider}<i> Suggested by {r.provider}{r.confidence ? `, ${Math.round(r.confidence * 100)}% sure` : ''}</i>{/if}</span></button>
             {#if r.status === 'pending'}<button class="ib sm" aria-label="Approve" title="Approve" onclick={() => run('edge.review', { id: r.edge, status: 'approved' })}><Check size={14} /></button><button class="ib sm" aria-label="Reject" title="Reject" onclick={() => run('edge.review', { id: r.edge, status: 'rejected' })}><X size={14} /></button>
             {:else if r.edge}<button class="ib sm" aria-label="Remove this connection" title="Remove this connection" onclick={() => run('edge.remove', { id: r.edge })}><Unlink size={13} /></button>

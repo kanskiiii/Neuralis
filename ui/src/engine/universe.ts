@@ -32,15 +32,27 @@ interface Region { id: number; color: THREE.Color; at: V3; tip: V3; hub: number;
 
 const TAU = Math.PI * 2
 /** Charts that are read from the front. They sway where other forms turn all the way round. */
-const FACING = ['calendar', 'weave', 'sunrise', 'plot', 'blocks']
+const FACING = ['calendar', 'spiral', 'weave', 'sunrise', 'plot', 'blocks']
 /** What everything around the black hole turns about. */
 const AXIS = new THREE.Vector3(-0.09983, 0.995, 0)
+/** Forms that move by themselves in space, by the number live() in the shaders knows them by. */
+const ALIVE: Record<string, number> = { funnel: 1, tornado: 2, jelly: 3, heart: 4, butterfly: 5, ripple: 6, planet: 7, helix: 8, bloom: 9, dandelion: 9, oak: 9, urchin: 9, nova: 9, web: 9 }
+/** Here every subject turns by itself: around its own middle, or in the orrery around the sun. */
+const TURNING = ['multiverse', 'galaxies', 'clusters', 'orrery']
 /** Arrangements that are not one closed form. Lines from a folder to its documents make sense only here. */
 const PLAIN = ['brain', 'neural', 'orbital', 'force', 'tree', 'radial', 'clusters', 'galaxy', 'minimal', 'cosmos', 'galaxies', 'matrix', 'core', 'plot']
+/** Turns a point round an axis of length 1. Plain numbers, because it runs for every file while something moves. */
+function rotate(p: V3, x: number, y: number, z: number, a: number): V3 {
+  const c = Math.cos(a), s = Math.sin(a), d = (x * p[0] + y * p[1] + z * p[2]) * (1 - c)
+  return [p[0] * c + (y * p[2] - z * p[1]) * s + x * d, p[1] * c + (z * p[0] - x * p[2]) * s + y * d, p[2] * c + (x * p[1] - y * p[0]) * s + z * d]
+}
+
 export class Universe {
   r: THREE.WebGLRenderer
   private scene = new THREE.Scene()
   private sky = new THREE.Scene()
+  private skyMesh!: THREE.Mesh
+  private skyEnv = 0
   private cam = new THREE.PerspectiveCamera(42, 1, 0.02, 80)
   private flatCam = new THREE.Camera()
   private composer: EffectComposer
@@ -111,15 +123,16 @@ export class Universe {
     this.ov = overlay.getContext('2d')!
     const f = (value: any) => ({ value }), v3 = () => f(new THREE.Vector3()), col = (h: string) => f(new THREE.Color(h))
     this.u = {
-      uA: f(null), uB: f(null), uC: f(null), uD: f(null), uE: f(null), uTurn: f(0), uMorph: f(1), uTime: f(0), uClock: f(0), uDrift: f(0.0035), uUntil: f(1e20), uSize: f(1), uPx: f(800), uFlat: f(0), uSel: f(-9), uHover: f(-9), uCrowd: f(1), uDense: f(1), uRes: f(new THREE.Vector2(1, 1)),
+      uA: f(null), uB: f(null), uC: f(null), uD: f(null), uE: f(null), uTurn: f(0), uMorph: f(1), uTime: f(0), uClock: f(0), uDrift: f(0.0035), uLive: f(0), uLiveT: f(0), uUntil: f(1e20), uSize: f(1), uPx: f(800), uFlat: f(0), uSel: f(-9), uHover: f(-9), uCrowd: f(1), uDense: f(1), uRes: f(new THREE.Vector2(1, 1)),
       uFog: f(0), uDist: f(4), uReach: f(1), uFogC: col('#05060c'), uKey: v3(), uLight: f(1), uReflect: f(0.6), uMat: f(0), uShape: f(0), uMirror: f(0), uFloor: f(-1.2), uFloorA: f(0),
       uHalo: f(1), uGlow: f(0.7), uSpikes: f(0), uCurve: f(0.5), uLinks: f(0.5), uEven: f(1), uWide: f(1), uLink: f(0), uTint: f(0), uFamOn: f(-1), uSolid: f(0), uFam: f(FAMILY.map(() => new THREE.Color())),
-      uPulse: f(1), uPGlow: f(1), uShell: f(0), uGrow: f(0), uBody: f(0), uSoft: f(1), uDrawn: f(0), uFlow: f(new THREE.Vector2()), uHole: f(0), uOrbit: f(0), uThread: f(0), uCord: f(Array.from({ length: 13 }, () => new THREE.Vector3())), uFar: f(0), uBeam: f(1), uRich: f(1), uPuff: f(puff()),
+      uPulse: f(1), uPGlow: f(1), uShell: f(0), uGrow: f(0), uBody: f(0), uDrawn: f(0), uHole: f(0), uOrbit: f(0), uThread: f(0), uCord: f(Array.from({ length: 13 }, () => new THREE.Vector3())), uFar: f(0), uBeam: f(1), uRich: f(1), uPuff: f(puff()),
       uRip: f(Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, -99))), uRipC: f(Array.from({ length: 8 }, () => new THREE.Vector4())),
-      uAspect: f(1), uBright: f(1), uContrast: f(1), uEnv: f(0), uFx: f(0), uBg: col('#05060c'), uAmb: col('#3b5bff'), uAmb2: col('#3b5bff'), uSpeed: f(1), uMany: f(1), uDust: col('#cfe0ff'), uRight: v3(), uUp: v3(), uFwd: v3(), uEye: v3(),
+      uAspect: f(1), uBright: f(1), uContrast: f(1), uFx: f(0), uStars: f(0), uBg: col('#05060c'), uAmb: col('#3b5bff'), uAmb2: col('#3b5bff'), uSpeed: f(1), uMany: f(1), uDust: col('#cfe0ff'), uRight: v3(), uUp: v3(), uFwd: v3(), uEye: v3(),
     }
-    const always = (m: THREE.Object3D, order: number) => { m.frustumCulled = false; m.renderOrder = order; return m }
-    this.sky.add(always(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat(S.skyVert, S.skyFrag, { blending: THREE.NoBlending, depthTest: false, depthWrite: false })), 0))
+    const always = <T extends THREE.Object3D>(m: T, order: number) => { m.frustumCulled = false; m.renderOrder = order; return m }
+    this.skyMesh = always(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.skyMat(0)), 0)
+    this.sky.add(this.skyMesh)
     this.scene.add(always(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { t: { value: this.skyRT.texture } }, vertexShader: S.skyVert, fragmentShader: 'varying vec2 vU; uniform sampler2D t; void main(){ gl_FragColor=vec4(texture2D(t,vU).rgb,1.); }', depthTest: false, depthWrite: false })), -10))
     const N = 5200, p = new Float32Array(N * 3), a = new Float32Array(N * 4)
     for (let i = 0; i < N; i++) {
@@ -189,11 +202,10 @@ export class Universe {
       this.measureRegions()
       const n = this.n, kind = this.cfg.cluster, skip = Uint8Array.from({ length: n }, (_, i) => +(this.ids[i] < 0)), pos = this.B.slice(0, n * 4)
       this.worker.postMessage({ job: ++this.job, pos, skip, res: this.cfg.low ? 52 : 76 }, [pos.buffer, skip.buffer])
-      const g = kind === 'grain' ? this.clouds(0.018) : kind === 'orbits' ? this.orbits() : kind === 'clouds' ? this.clouds() : kind === 'shells' ? this.bubbles() : kind === 'blocks' ? this.blocks() : kind === 'axes' && this.style === 'plot' ? this.axes() : new THREE.Group()
+      const g = kind === 'orbits' ? this.orbits() : kind === 'clouds' ? this.clouds() : kind === 'shells' ? this.bubbles() : kind === 'blocks' ? this.blocks() : kind === 'axes' && this.style === 'plot' ? this.axes() : new THREE.Group()
       if (this.style === 'hole' && !this.flat) g.add(this.hole())
       if (this.style === 'calendar') { const c = this.days(); if (c) g.add(c) }
-      if (this.style === 'portal' || this.style === 'sunrise') { const c = this.ring(); if (c) g.add(c) }
-      if (this.fine && this.u.uMat.value === MATERIAL.indexOf('light')) g.add(this.grain())
+      if (this.lines) g.add(this.strands())
       this.swap(g)
     }, wait)
   }
@@ -204,13 +216,31 @@ export class Universe {
   }
   /** After a new arrangement the old structure fades out first. A small change is simply replaced. */
   private swap(g: THREE.Group) {
-    this.next = g
-    if (!this.stale) this.settleBody()
+    const job = ++this.swaps
+    void this.ready(g).then(() => {
+      if (job !== this.swaps) return this.drop(g)
+      this.next = g
+      if (!this.stale) this.settleBody()
+    })
+  }
+  private swaps = 0
+  private drop(g?: THREE.Object3D) {
+    g?.traverse((o: any) => { o.geometry?.dispose(); o.material?.dispose() })
+  }
+  private skyMat(env: number) {
+    return this.mat(S.skyVert, S.skyFrag, { blending: THREE.NoBlending, depthTest: false, depthWrite: false, defines: { ENV: env } })
+  }
+  /** Prepares the programs of something new while the picture goes on, so that nothing stands still when it appears. */
+  private ready(o: THREE.Object3D) {
+    this.r.setRenderTarget(this.skyRT) // programs differ between the screen and a texture, and everything is drawn into textures
+    const p = this.r.compileAsync(o, this.cam, this.scene)
+    this.r.setRenderTarget(null)
+    return p
   }
   private settleBody() {
     if (!this.next) return
     this.body?.removeFromParent()
-    this.body?.traverse((o: any) => { o.geometry?.dispose(); o.material?.dispose() })
+    this.drop(this.body)
     this.scene.add((this.body = this.next))
     this.next = undefined
     this.stale = false
@@ -228,7 +258,10 @@ export class Universe {
     })
     this.regionAt = new Map(this.regions.map((r) => [r.id, r]))
     this.E.fill(0)
-    if (this.style === 'multiverse') this.regions.forEach((r) => { const w = (0.7 + 0.6 * hash01(r.id)) * (r.id % 2 ? 1 : -1); r.list.forEach((i) => this.E.set([...r.at, w], i * 4)) })
+    if (TURNING.includes(this.style)) this.regions.forEach((r) => {
+      const sun = this.style === 'orrery', w = sun ? 1.1 / Math.max(0.45, Math.hypot(...r.at)) ** 1.5 : (0.7 + 0.6 * hash01(r.id)) * (r.id % 2 ? 1 : -1)
+      r.list.forEach((i) => this.E.set([...(sun ? [0, 0, 0] : r.at), w], i * 4))
+    })
     this.touch(4)
     // A coarse grid over the nodes, so looking one up never means visiting all of them.
     const cells = new Map<string, number[]>(), H = 0.24
@@ -249,30 +282,36 @@ export class Universe {
     m.forEach((x) => (x.frustumCulled = false))
     return new THREE.Group().add(...m)
   }
-  private fine?: { ids: number[]; at: Float32Array }
-  /** Fine specks around each document. They take their colour, filter and brightness from it. */
-  private grain() {
-    const m = Math.ceil(this.fine!.at.length / (this.cfg.low ? 8 : 4)), p = new Float32Array(m * 3), o = new Float32Array(m), n = this.speckle(p, o)
-    const g = new THREE.BufferGeometry()
+  private lines?: { ids: number[]; at: Float32Array }
+  private strandGeo?: THREE.BufferGeometry
+  /** The lines of the form: its edges and the light its files leave behind. */
+  private strands() {
+    const g = (this.strandGeo = new THREE.BufferGeometry()), m = this.lines!.at.length / 4, p = new Float32Array(m * 3), o = new Float32Array(m)
     g.setAttribute('position', new THREE.BufferAttribute(p, 3))
     g.setAttribute('aI', new THREE.BufferAttribute(o, 1))
-    g.setDrawRange(0, n)
-    const dots = new THREE.Points(g, this.mat(S.grainVert, S.grainFrag, LIGHT))
-    dots.renderOrder = 3
-    dots.frustumCulled = false
-    this.dots = g
-    return dots
+    this.lay(p, o)
+    const l = new THREE.LineSegments(g, this.mat(S.strandVert, S.wireFrag, LIGHT))
+    l.renderOrder = 3
+    l.frustumCulled = false
+    return l
   }
-  private dots?: THREE.BufferGeometry
+  private lay(p: Float32Array, o: Float32Array) {
+    const { ids, at } = this.lines!
+    for (let i = 0, k = 0; i < at.length; i += 4, k++) {
+      const of = Math.floor(at[i + 3] + 0.01), n = this.store.index.get(ids[of])
+      p.set(n === undefined ? [0, 0, 0] : at.subarray(i, i + 3), k * 3) // the line of a file that is gone shrinks to nothing
+      o[k] = (n ?? 0) + at[i + 3] - of
+    }
+  }
   /** New places for the same arrangement, at once. The structure around it follows when they stop changing. */
-  reshape(ids: number[], pos: Float32Array, specks?: Float32Array, cord?: Float32Array) {
+  reshape(ids: number[], pos: Float32Array, lines?: Float32Array, cord?: Float32Array) {
     ids.forEach((id, k) => { const i = this.store.index.get(id); if (i !== undefined) this.B.set([pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]], i * 4) })
     this.touch(1)
     this.thread(cord)
-    if (specks) {
-      this.fine = { ids, at: specks }
-      const a = this.dots?.getAttribute('position') as THREE.BufferAttribute | undefined
-      if (a) { this.speckle(a.array as Float32Array); a.needsUpdate = true }
+    if (lines?.length) {
+      this.lines = { ids, at: lines }
+      const a = this.strandGeo?.getAttribute('position') as THREE.BufferAttribute | undefined, b = this.strandGeo?.getAttribute('aI') as THREE.BufferAttribute | undefined
+      if (a && b && a.count === lines.length / 4) { this.lay(a.array as Float32Array, b.array as Float32Array); a.needsUpdate = b.needsUpdate = true }
     }
     this.rebuild()
   }
@@ -301,24 +340,26 @@ export class Universe {
     for (let i = 0; i < F.count; i++) F.setW(i, this.strand(E.getX(i), E.getY(i)))
     F.needsUpdate = true
   }
-  /** A tile for every day of the calendar, the more changed on it the brighter. Has to agree with "calendar" in shapes.rs. */
+  /** A square for every day of the calendar, in the colours of what changed on it. Has to agree with "calendar" in shapes.rs. */
   private days() {
-    const day = (i: number) => Math.floor(this.store.nodes[i].modified / 86400000), week = (d: number) => Math.floor((d + 3) / 7), count = new Map<number, number>(), docs = this.ids.flatMap((id, i) => (id > 0 ? [i] : []))
+    const day = (i: number) => Math.floor(this.store.nodes[i].modified / 86400000), week = (d: number) => Math.floor((d + 3) / 7), all = new Map<number, number[]>(), docs = this.ids.flatMap((id, i) => (id > 0 ? [i] : []))
     if (!docs.length) return
-    for (const i of docs) count.set(day(i), (count.get(day(i)) ?? 0) + 1)
-    const first = [...count.keys()].reduce((a, b) => Math.min(a, b)), last = [...count.keys()].reduce((a, b) => Math.max(a, b)), busy = [...count.values()].reduce((a, b) => Math.max(a, b))
-    const years = Math.min(6, Math.floor((week(last) - week(first)) / 53) + 1), cols = years === 1 ? Math.max(8, week(last) - week(first) + 1) : 53, cell = Math.min(3.6 / cols, 2.4 / (years * 8)) * (this.cfg.v.spread ?? 1), all = new Map<string, number[]>()
-    for (let d = Math.max(first, last - years * 371); d <= last; d++) {
-      const back = week(last) - week(d), year = Math.floor(back / 53)
-      if (year < years) all.set(String(d), [cols - 1 - (back % 53) - cols / 2, ((d + 3) % 7) + year * 8 - (years * 8 - 1) / 2, count.get(d) ?? 0])
-    }
-    const at = all.get(String(last)), i = docs.find((i) => day(i) === last)!, y = this.flat ? -this.B[i * 4 + 1] : this.B[i * 4 + 2]
-    if (!at || this.B[i * 4] / cell < at[0] - 0.1 || this.B[i * 4] / cell > at[0] + 1.1 || y / cell < at[1] - 0.1 || y / cell > at[1] + 1.1) return // bent into another shape
-    const P: number[] = [], L: number[] = [], c = new THREE.Color(this.cfg.accent).toArray()
-    for (const [u, v, n] of all.values()) {
-      const p = (x: number, y: number) => (this.flat ? [(u + x) * cell, -(v + y) * cell, 0] : [(u + x) * cell, -0.004, (v + y) * cell]), a = 0.06, b = 0.94
+    for (const i of docs) { const d = day(i), l = all.get(d) ?? all.set(d, [0, 0, 0, 0]).get(d)!; for (let k = 0; k < 3; k++) l[k] += this.C[i * 4 + k] / 255; l[3]++ }
+    const keys = [...all.keys()], first = keys.reduce((a, b) => Math.min(a, b)), last = keys.reduce((a, b) => Math.max(a, b)), busy = [...all.values()].reduce((a, b) => Math.max(a, b[3]), 1)
+    const weeks = week(last) - week(first) + 1, rows = Math.max(1, Math.round(Math.sqrt(weeks / 15))), cols = Math.max(8, Math.floor((weeks + rows - 1) / rows)), cell = Math.min(3.7 / cols, 2.3 / (rows * 8 - 1)) * (this.cfg.v.spread ?? 1)
+    const at = (d: number) => { const n = rows * cols - 1 - (week(last) - week(d)); return [(n % cols) - cols / 2, ((d + 3) % 7) + Math.floor(n / cols) * 8 - (rows * 8 - 1) / 2] }
+    const e = at(last), i = docs.find((i) => day(i) === last)!, y = this.flat ? -this.B[i * 4 + 1] : this.B[i * 4 + 2]
+    if (this.B[i * 4] / cell < e[0] - 0.1 || this.B[i * 4] / cell > e[0] + 1.1 || y / cell < e[1] - 0.1 || y / cell > e[1] + 1.1) return // bent into another shape
+    const P: number[] = [], L: number[] = [], box = (u: number, v: number, a: number, b: number, c: number[]) => {
+      const p = (x: number, y: number) => (this.flat ? [(u + x) * cell, -(v + y) * cell, 0] : [(u + x) * cell, -0.004, (v + y) * cell])
       P.push(...p(a, a), ...p(b, a), ...p(a, b), ...p(b, a), ...p(b, b), ...p(a, b))
-      for (let k = 0; k < 6; k++) L.push(...c, n ? 0.16 + 0.7 * Math.sqrt(n / busy) : 0.05)
+      for (let k = 0; k < 6; k++) L.push(...c)
+    }
+    const calm = new THREE.Color(this.cfg.accent).toArray()
+    for (let d = last - ((last + 3) % 7) - (weeks - 1) * 7; d <= last; d++) {
+      const [u, v] = at(d), l = all.get(d)
+      box(u, v, 0.05, 0.95, [...calm, 0.045])
+      if (l) box(u, v, 0.05, 0.95, [...l.slice(0, 3).map((x) => x / l[3]), 0.10 + 0.34 * Math.sqrt(l[3] / busy)])
     }
     return this.sheet(P, L)
   }
@@ -329,34 +370,6 @@ export class Universe {
     const m = new THREE.Mesh(g, this.mat(S.wireVert, S.wireFrag, { ...LIGHT, side: THREE.DoubleSide }))
     m.renderOrder = 2
     return this.group(m)
-  }
-  /** The ring around a portal or a sunrise: a rim in the colour of each subject and one cell per document, brighter the better it is connected. */
-  private ring() {
-    const half = this.style === 'sunrise', up = half || this.flat, low = this.u.uFlow.value.y
-    const on = (i: number) => { const x = this.B[i * 4], y = up ? this.B[i * 4 + 1] - low : -this.B[i * 4 + 2]; return { r: Math.hypot(x, y), a: (Math.atan2(y, x) + TAU) % TAU } }
-    const arcs = this.regions.map((g) => { const l = g.list.filter((i) => this.ids[i] > 0).map((i) => ({ i, ...on(i) })), a = l.map((x) => x.a); return { g, l, from: Math.min(...a), to: Math.max(...a) } }).filter((x) => x.l.length), R = arcs[0]?.l[0].r
-    if (!arcs.length || arcs.some((x) => x.l.some((q) => Math.abs(q.r - R) > 0.03))) return // bent into another shape: a ring would be wrong
-    const P: number[] = [], L: number[] = [], put = (r: number, a: number) => { const x = r * R * Math.cos(a), y = r * R * Math.sin(a); P.push(...(up ? [x, y + low, 0] : [x, 0, -y])) }
-    const cell = (p: number, q: number, a: number, b: number, col: number[], lit: number) => { put(p, a); put(q, a); put(p, b); put(q, a); put(q, b); put(p, b); for (let k = 0; k < 6; k++) L.push(...col, lit) }
-    for (const x of arcs) {
-      const col = x.g.color.toArray(), S = Math.max(2, Math.ceil((x.to - x.from) * 40)), w = (x.to - x.from) / Math.max(1, x.l.length - 1) / 2, much = x.l.map((q) => this.store.nodes[q.i].degree).sort((p, q) => p - q), top = Math.max(1, much[Math.floor(much.length * 0.92)])
-      for (let s = 0; s < S; s++) cell(0.985, 1.016, x.from + ((x.to - x.from) * s) / S, x.from + ((x.to - x.from) * (s + 1)) / S, col, 0.85)
-      for (const { i, a } of x.l) { const m = Math.min(x.to - w, Math.max(x.from + w, a)); cell(0.979, 0.86, m - w, m + w, col, 0.16 + 0.5 * Math.sqrt(Math.min(1, this.store.nodes[i].degree / top))) }
-    }
-    // The colours of the ring as a strip, softened so neighbours flow into each other.
-    const N = 256, strip = new Uint8Array(N * 4)
-    for (let i = 0; i < N; i++) { const sum = [0, 0, 0]; let all = 0; for (const x of arcs) { const m = (x.from + x.to) / 2, d = Math.max(0, Math.abs(((i / N) * TAU - m + Math.PI + TAU) % TAU - Math.PI) - (x.to - x.from) / 2), w = Math.exp(-d * d * 90) + 1e-6; x.g.color.toArray().forEach((v, k) => (sum[k] += v * w)); all += w } sum.forEach((v, k) => (strip[i * 4 + k] = (v / all) * 255)); strip[i * 4 + 3] = 255 }
-    const t = new THREE.DataTexture(strip, N, 1); t.wrapS = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true
-    const pool = new THREE.Mesh(new THREE.PlaneGeometry(R * 1.72, R * 1.72), this.mat(S.poolVert, S.poolFrag, { ...LIGHT, side: THREE.DoubleSide }, { uRing: t as any, uHalf: +half }))
-    pool.position.y = low; if (!up) pool.rotation.x = -Math.PI / 2
-    pool.renderOrder = 1; pool.material.addEventListener('dispose', () => t.dispose())
-    return this.group(this.sheet(P, L), pool)
-  }
-  private speckle(p: Float32Array, o?: Float32Array) {
-    const { ids, at } = this.fine!, step = this.cfg.low ? 8 : 4
-    let n = 0
-    for (let i = 0; i < at.length && n * 3 < p.length; i += step) { const k = this.store.index.get(ids[at[i + 3]]); if (k !== undefined) { p[n * 3] = at[i]; p[n * 3 + 1] = at[i + 1]; p[n * 3 + 2] = at[i + 2]; if (o) o[n] = k; n++ } }
-    return n
   }
   /** The path of every document that circles the sun, brightest just behind it. */
   private orbits() {
@@ -370,14 +383,26 @@ export class Universe {
     }
     return this.wires(p, c)
   }
-  /** Gas around each cluster, thickest where its documents are. */
+  /** The disc of the black hole, lit by its files: each brightens its own ring and leaves a trail behind it. */
   private hole() {
+    const N = 512, sum = new Float32Array(N * 40), e = new THREE.Vector3(0, 0, 1).cross(AXIS).negate().normalize(), f = AXIS.clone().cross(e), p = new THREE.Vector3(), big = 0.56 * (this.cfg.v.spread ?? 1)
+    for (let i = 0; i < this.n; i++) {
+      if (this.ids[i] < 0) continue
+      p.set(this.B[i * 4], this.B[i * 4 + 1], this.B[i * 4 + 2])
+      const k = Math.floor(p.clone().addScaledVector(AXIS, -p.dot(AXIS)).length() / big / 0.07 + 0.5) - 15, a = Math.floor(((Math.atan2(p.dot(f), p.dot(e)) / TAU + 1) % 1) * N)
+      if (k < 0 || k > 39) continue
+      for (let b = -2; b < 150; b++) sum[k * N + ((a - b + N) % N)] += b < 0 ? 0.4 : Math.exp(-b / 42)
+    }
+    const gas = new THREE.DataTexture(Uint8Array.from(sum, (v) => 255 * (1 - Math.exp(-v * 0.34))), N, 40, THREE.RedFormat)
+    gas.wrapS = THREE.RepeatWrapping; gas.minFilter = gas.magFilter = THREE.LinearFilter; gas.needsUpdate = true
     const hot = new THREE.Color(this.cfg.accent), cool = hot.clone().multiply(hot).multiplyScalar(0.75)
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat(S.holeVert, S.holeFrag, { ...LIGHT, depthTest: false }, { uSize0: 0.56 * (this.cfg.v.spread ?? 1), uSteps: this.cfg.low ? 56 : 110, uTintOwn: ['mono', 'blaze', 'whitegold', 'rainbow'].includes(this.cfg.palette[0]) ? 0.12 : 0.8, uHot: hot as any, uCool: cool as any }))
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat(S.holeVert, S.holeFrag, { ...LIGHT, depthTest: false }, { uSize0: 0.56 * (this.cfg.v.spread ?? 1), uSteps: this.cfg.low ? 56 : 110, uTintOwn: ['blaze', 'whitegold', 'rainbow'].includes(this.cfg.palette[0]) ? 0.12 : this.cfg.palette[0] === 'mono' ? 1 : 0.8, uHot: hot as any, uCool: cool as any, uGas: gas as any }))
+    m.material.addEventListener('dispose', () => gas.dispose())
     m.frustumCulled = false
     m.renderOrder = -1
     return m
   }
+  /** Gas around each cluster, thickest where its documents are. */
   private clouds(k0 = 0.1) {
     const s: number[] = [], c: number[] = [], r: number[] = []
     for (const g of this.regions.slice(0, 32)) {
@@ -418,7 +443,7 @@ export class Universe {
   /** Scales of the plot: time, connections, subject. */
   private axes() {
     const a = axesOf(this.store), p: number[] = [], c: number[] = [], back = this.flat ? 0 : -1.2, front = this.flat ? 0 : 1.2, low = -1.02
-    const line = (q: V3, r: V3, k: number) => { p.push(...q, ...r); c.push(0.55, 0.72, 0.88, k, 0.55, 0.72, 0.88, k) }
+    const line = (q: V3, r: V3, k: number) => { p.push(...q, ...r); c.push(0.68, 0.71, 0.76, k, 0.68, 0.71, 0.76, k) }
     this.axisText = []
     const days = (a.to - a.from) / 86400000, d = new Date(a.from), step = days > 1500 ? 12 : days > 500 ? 6 : days > 150 ? 2 : days > 45 ? 1 : 0
     if (step) { d.setDate(1); d.setHours(0, 0, 0, 0); d.setMonth(Math.ceil((d.getMonth() + 1) / step) * step) } else d.setHours(24, 0, 0, 0)
@@ -428,7 +453,7 @@ export class Universe {
       this.axisText.push({ p: [x, low - 0.07, front], t: d.toLocaleDateString(locale, step >= 12 ? { year: 'numeric' } : step ? { month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short' }) })
       step ? d.setMonth(d.getMonth() + step) : d.setDate(d.getDate() + Math.max(1, Math.round(days / 8)))
     }
-    for (const n of [0, 1, 3, 10, 30, 100, 300, 1000]) if (n <= a.most * 1.05) {
+    for (const n of a.most > a.least * 12 + 12 ? [0, 1, 3, 10, 30, 100, 300, 1000, 3000] : [0, 1, 2, 3, 5, 7, 10, 15, 20, 30, 40, 60, 80, 120, 200, 400, 800]) if (n >= a.least && n <= a.most) {
       const y = Y(a, n)
       line([-1.55, y, back], [1.55, y, back], 0.16); line([-1.55, y, front], [-1.55, y, back], 0.10)
       this.axisText.push({ p: [-1.62, y, front], t: n === 0 ? 'no connections' : String(n), end: true })
@@ -509,7 +534,7 @@ export class Universe {
       ;[this.mirror, this.nodes, this.halos].forEach((o, i) => { o.frustumCulled = false; o.renderOrder = [-3, 2, 5][i]; this.scene.add(o) })
     }
     this.nodes.geometry.setDrawRange(0, n)
-    this.u.uCrowd.value = Math.max(0.42, Math.min(1.25, (900 / Math.max(120, n)) ** 0.24))
+    this.crowd()
     this.linksFor(newEdges)
     this.touch(0, 1, 3)
     this.rebuild()
@@ -528,6 +553,11 @@ export class Universe {
     }
     const j = (s: number) => (hash01(id * 13 + s) - 0.5) * 0.12
     return w ? [p[0] / w + j(1), p[1] / w + j(2), this.flat ? 0 : p[2] / w + j(3)] : [j(4) * 4, j(5) * 4, this.flat ? 0 : j(6) * 4]
+  }
+  /** Few files are drawn large and many small, so a form is as bright with a hundred as with ten thousand. */
+  private crowd() {
+    const n = this.store.nodes.reduce((s, x) => s + +(x.id > 0), 0)
+    this.u.uCrowd.value = this.u.uMat.value === MATERIAL.indexOf('light') ? Math.max(0.8, Math.min(3.4, (9000 / Math.max(60, n)) ** 0.36)) : Math.max(0.42, Math.min(1.25, (900 / Math.max(120, n)) ** 0.24))
   }
   /** Size says how important or how active a document is. */
   private sizes() {
@@ -650,7 +680,7 @@ export class Universe {
   now(i: number): V3 {
     const o = i * 4
     if (!this.morphing) return this.orbit([this.B[o], this.B[o + 1], this.B[o + 2]], i)
-    let t = Math.min(1, Math.max(0, this.u.uMorph.value * 1.45 - this.B[o + 3] * 0.45))
+    let t = Math.min(1, Math.max(0, this.u.uMorph.value * 1.6 - (this.B[o + 3] * 0.4 + Math.min(1, Math.hypot(this.B[o], this.B[o + 1], this.B[o + 2]) * 0.55) * 0.6) * 0.6))
     t = t * t * t * (t * (t * 6 - 15) + 10)
     const p = [0, 1, 2].map((k) => this.A[o + k] + (this.B[o + k] - this.A[o + k]) * t) as V3, w = Math.sin(t * Math.PI) * (0.5 + 0.9 * this.B[o + 3]), c = Math.cos(w), s = Math.sin(w), z = this.flat ? 1 : 2, x = p[0]
     p[0] = c * x - s * p[z]; p[z] = s * x + c * p[z] // the same curve as in the shaders
@@ -660,16 +690,32 @@ export class Universe {
   private orbit(p: V3, i: number): V3 {
     const w = this.u.uOrbit.value, h = this.u.uHole.value, turn = this.u.uTurn.value
     if (turn) {
-      const [x, y, z, s] = this.E.subarray(i * 4, i * 4 + 4), a = turn * s, c = Math.cos(a), n = Math.sin(a), X = p[0] - x, k = this.flat ? 1 : 2, K = p[k] - (this.flat ? y : z)
+      const E = this.E, x = E[i * 4], y = E[i * 4 + 1], z = E[i * 4 + 2], a = turn * E[i * 4 + 3], c = Math.cos(a), n = Math.sin(a), X = p[0] - x, k = this.flat ? 1 : 2, K = p[k] - (this.flat ? y : z)
       p[0] = x + c * X + n * K; p[k] = (this.flat ? y : z) - n * X + c * K
-      return p
     }
+    p = this.alive(p)
     if (!w || h <= 0) return p
-    const v = new THREE.Vector3(...p), r = v.clone().addScaledVector(AXIS, -v.dot(AXIS)).length()
-    return v.applyAxisAngle(AXIS, w * (h / Math.max(0.3, r)) ** 1.5).toArray() as V3
+    const { x, y, z } = AXIS, d = p[0] * x + p[1] * y + p[2] * z, r = Math.hypot(p[0] - d * x, p[1] - d * y, p[2] - d * z)
+    return rotate(p, x, y, z, w * (0.07 * Math.max(6, Math.floor(r / h / 0.07 + 0.5))) ** -1.5)
   }
-  arrange(ids: number[], pos: Float32Array, style: string, flat: boolean, quick = false, specks?: Float32Array, cord?: Float32Array) {
-    this.fine = specks?.length ? { ids, at: specks } : undefined
+  /** The same as live() in the shaders. */
+  private alive(p: V3): V3 {
+    const m = this.u.uLive.value, T = this.u.uLiveT.value
+    if (!m || !T) return p
+    const k = Math.min(1, T * 0.25), r = Math.hypot(p[0], p[2]), about = (x: number, y: number, z: number, a: number) => rotate(p, x, y, z, a)
+    const times = (s: number): V3 => [p[0] * s, p[1] * s, p[2] * s]
+    if (m === 1) return about(0, 1, 0, 0.07 * T + (k * 0.34 * Math.sin(T * 0.24)) / (r + 0.45))
+    if (m === 2) return about(0, 1, 0, 0.55 * T)
+    if (m === 3) { const s = 1 + k * 0.075 * Math.sin(T * 1.15 - p[1] * 1.3), t = Math.min(1, Math.max(0, (0.3 - p[1]) / 1.5)); return [p[0] * s + k * 0.05 * Math.sin(T * 0.7 + p[1] * 2.4) * t * t * (3 - 2 * t), p[1] + k * 0.045 * Math.sin(T * 1.15), p[2] * s] }
+    if (m === 4) { const b = (T * 0.85) % 1; return times(1 + k * 0.045 * (Math.exp(-(((b - 0.12) * 16) ** 2)) + 0.6 * Math.exp(-(((b - 0.34) * 13) ** 2)))) }
+    if (m === 5) return [p[0], p[1], p[2] + k * 0.34 * Math.abs(p[0]) * Math.sin(T * 1.7)]
+    if (m === 6) return [p[0], p[1] + k * 0.06 * Math.sin(r * 7 - T * 2) * Math.exp(-r * 0.7), p[2]]
+    if (m === 7) return about(0, 0.9206, 0.3903, 0.34 * T * Math.max(0.64, Math.hypot(...p)) ** -1.5)
+    if (m === 8) return about(1, 0, 0, 0.22 * T)
+    return times(1 + k * 0.028 * Math.sin(T * 0.8 - Math.hypot(...p) * 1.6))
+  }
+  arrange(ids: number[], pos: Float32Array, style: string, flat: boolean, quick = false, lines?: Float32Array, cord?: Float32Array) {
+    this.lines = lines?.length ? { ids, at: lines } : undefined
     const cur: V3[] = Array.from({ length: this.n }, (_, i) => this.now(i))
     cur.forEach((p, i) => this.A.set(p, i * 4))
     ids.forEach((id, k) => {
@@ -677,7 +723,8 @@ export class Universe {
       if (i !== undefined) this.B.set([pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]], i * 4)
     })
     this.thread(cord)
-    this.u.uTurn.value = 0
+    this.u.uTurn.value = this.u.uLiveT.value = 0
+    this.u.uLive.value = flat ? 0 : (ALIVE[style] ?? 0)
     if (style !== 'hole' || flat) this.u.uHole.value = this.u.uOrbit.value = 0
     const now = !!(quick || this.cfg.still), other = flat !== this.flat || !this.placed, turned = other || style !== this.style
     if (flat !== this.flat) this.kept[String(this.flat)] = { style: this.style, g: this.g }
@@ -685,11 +732,9 @@ export class Universe {
     this.flat = flat
     this.placed = this.n > 0
     this.u.uFlat.value = +flat
-    this.u.uFlow.value.set(style === 'portal' ? 1 : style === 'sunrise' ? 2 : 0, style === 'sunrise' ? -0.9 * (this.cfg.v.spread ?? 1) : 0)
-    this.u.uDrawn.value = +['portal', 'sunrise', 'calendar'].includes(style)
-    this.u.uSoft.value = ({ weave: 0.6, spiral: 0.6, sunrise: 0.8, portal: 0.8 } as Record<string, number>)[style] ?? 1 // packed closely, light would add up to plain white
+    this.u.uDrawn.value = +['portal', 'sunrise', 'calendar', 'spiral', 'plot'].includes(style)
     this.u.uBody.value = +(style === 'brain' && !flat)
-    this.u.uFar.value = ({ brain: 1.9, burst: 3, core: 2.4, galaxy: 7, galaxies: 4, cosmos: 2.5, ridge: 9, helix: 9, blocks: 9, sunburst: 9, multiverse: this.flat ? 5 : 1.1, funnel: 6, bloom: 6, nova: 5 } as Record<string, number>)[style] ?? (PLAIN.includes(style) ? 0 : 7)
+    this.u.uFar.value = ({ brain: 1.9, burst: 3, core: 2.4, galaxy: 7, galaxies: 4, cosmos: 2.5, ridge: 9, helix: 9, blocks: 9, sunburst: 9, multiverse: this.flat ? 5 : 1.1, funnel: 1.1, bloom: 6, weave: 0, nova: 5 } as Record<string, number>)[style] ?? (PLAIN.includes(style) ? 0 : 7)
     this.arch()
     this.u.uBeam.value = style === 'burst' ? 5 : PLAIN.includes(style) ? 1 : 0 // no folder lines through a form
     if (style !== this.sunAt) { this.sunAt = style; this.sizes() }
@@ -704,7 +749,7 @@ export class Universe {
   }
   private arch() {
     const { v, link } = this.cfg
-    this.u.uCurve.value = link === 2 ? v.curve * 0.5 : v.curve
+    this.u.uCurve.value = this.style === 'weave' ? 4 : this.style === 'funnel' && !this.flat ? 3 : link === 2 ? v.curve * 0.5 : v.curve
   }
   private sunAt = ''
   private placed = false
@@ -743,11 +788,12 @@ export class Universe {
   }
   home() {
     const { c, s } = this.extent(), m = modeOf(this.cfg.v)
+    if (this.style === 'weave') { const low = c[1] - s[1], k = this.cfg.v.spread ?? 1; s[1] = (0.95 * k - low) / 2; c[1] = low + s[1]; if (!this.flat) s[2] = 0.9 * k } // the arches reach far above their files
     const [x, y, z] = s.map((v) => v + 0.09)
     if (this.flat) return this.go({ tx: c[0], ty: c[1], tz: 0, az: 0, el: 0, dist: Math.max(0.9, this.fit(x, y) * 1.12) })
     const el = this.style === 'plot' ? 0.24 : this.style === 'brain' ? 0.12 : this.style === 'multiverse' ? Math.max(0.42, Math.min(0.8, m.tilt)) : m.tilt, az = this.style === 'plot' ? 0.42 : this.style === 'matrix' ? 0.62 : m.az !== undefined && m.arrange === this.style ? m.az : -2.85
     const round = Math.hypot(x, z) * (PLAIN.includes(this.style) ? (this.style === 'plot' ? 0.92 : 0.86) : 1), high = y * Math.cos(el) + Math.hypot(x, z) * Math.sin(el) * 0.8
-    this.go({ tx: c[0], ty: c[1], tz: c[2], az, el, dist: Math.max(0.9, this.fit(round, high) * (this.style === 'brain' ? 1 : this.style === 'helix' ? 1.22 : this.style === 'portal' ? 0.84 : this.style === 'multiverse' ? 0.86 : this.style === 'hole' ? 0.84 : this.style === 'sunrise' ? 0.98 : 1.08) + Math.min(x, z) * (this.style === 'brain' ? 0.35 : 0.55)) })
+    this.go({ tx: c[0], ty: c[1], tz: c[2], az, el, dist: Math.max(0.9, this.fit(round, high) * (this.style === 'brain' ? 1 : this.style === 'helix' ? 1.22 : this.style === 'portal' ? 0.84 : this.style === 'multiverse' ? 0.86 : this.style === 'hole' ? 0.84 : this.style === 'funnel' ? 0.66 : ['calendar', 'spiral', 'weave', 'blocks'].includes(this.style) ? 0.84 : this.style === 'sunrise' ? 0.98 : 1.08) + Math.min(x, z) * (this.style === 'brain' ? 0.35 : 0.55)) })
   }
   fly(id: number, near = 1) {
     const i = this.store.index.get(id)
@@ -868,17 +914,21 @@ export class Universe {
     return this.cam.position.clone().add(v.multiplyScalar(-this.cam.position.z / v.z))
   }
   private pv = new THREE.Matrix4()
+  // The size of the picture, kept because asking the page for it once per file is slow.
+  private wide = 1
+  private tall = 1
   /** Screen position and radius in CSS pixels, or null when behind the camera or outside. */
   screen(i: number): V3 | null {
     let p = this.now(i)
     const h = this.u.uHole.value
     if (h > 0) {
       // The same as lens() in the shaders, so what is bent can still be picked where it is seen.
-      const v = new THREE.Vector3(...p).applyMatrix4(this.cam.matrixWorldInverse), o = new THREE.Vector3().applyMatrix4(this.cam.matrixWorldInverse), L = -o.z, S = -v.z
+      const m = this.cam.matrixWorldInverse.elements, L = -m[14], S = -(m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14])
       if (S > L && L > 0) {
-        const x = v.x / S - o.x / L, y = v.y / S - o.y / L, m = Math.max(1e-4, Math.hypot(x, y)), t = (m + Math.sqrt(m * m + (3.08 * h * (S - L)) / (L * S))) / 2
+        const v = new THREE.Vector3(...p).applyMatrix4(this.cam.matrixWorldInverse), o = { x: m[12], y: m[13] }
+        const x = v.x / S - o.x / L, y = v.y / S - o.y / L, far = Math.max(1e-4, Math.hypot(x, y)), t = (far + Math.sqrt(far * far + (3.08 * h * (S - L)) / (L * S))) / 2
         if (t * L < h) return null
-        p = v.set(((x / m) * t + o.x / L) * S, ((y / m) * t + o.y / L) * S, v.z).applyMatrix4(this.cam.matrixWorld).toArray() as V3
+        p = v.set(((x / far) * t + o.x / L) * S, ((y / far) * t + o.y / L) * S, v.z).applyMatrix4(this.cam.matrixWorld).toArray() as V3
       }
     }
     return this.project(p[0], p[1], p[2], Math.abs(this.D[i * 4]) * this.u.uSize.value * this.u.uCrowd.value)
@@ -888,11 +938,11 @@ export class Universe {
     if (w < 0.03) return null
     const a = (m[0] * x + m[4] * y + m[8] * z + m[12]) / w, b = (m[1] * x + m[5] * y + m[9] * z + m[13]) / w
     if (Math.abs(a) > 1 + room || Math.abs(b) > 1 + room) return null
-    return [(a * 0.5 + 0.5) * this.canvas.clientWidth, (0.5 - b * 0.5) * this.canvas.clientHeight, (s * (this.u.uPx.value / this.r.getPixelRatio())) / w]
+    return [(a * 0.5 + 0.5) * this.wide, (0.5 - b * 0.5) * this.tall, (s * (this.u.uPx.value / this.r.getPixelRatio())) / w]
   }
   /** Nodes near a point on screen, found through the grid. While nodes travel, all of them are candidates. */
   private *near(x: number, y: number, slack: number) {
-    if (this.morphing || !this.cells.length || this.u.uOrbit.value || this.u.uTurn.value) { for (let i = 0; i < this.n; i++) yield i; return }
+    if (this.morphing || !this.cells.length || this.u.uOrbit.value || this.u.uTurn.value || this.u.uLiveT.value) { for (let i = 0; i < this.n; i++) yield i; return }
     for (const c of this.cells) {
       const s = this.project(...c.p, c.r, 4)
       // A cell the camera is inside of cannot be judged by its middle.
@@ -993,6 +1043,7 @@ export class Universe {
     u.uSize.value = v.nodeSize * m.size * (m.material === 'light' ? 0.8 : 1)
     u.uShape.value = SHAPE.indexOf(pickOf(v, 'shape') as any)
     u.uMat.value = MATERIAL.indexOf(pickOf(v, 'material') as any)
+    this.crowd()
     u.uLight.value = v.light ?? 1
     u.uReflect.value = v.reflect ?? 0.5
     u.uHalo.value = m.halo
@@ -1004,15 +1055,25 @@ export class Universe {
     this.arch()
     u.uSolid.value = m.link > 2 ? 0.85 : 0.12
     u.uRich.value = (s.graph.colorBy ?? 'cluster') === 'cluster' ? 1 : 0 // any other rule uses colour as a scale, so it stays exact
-    u.uTint.value = s.graph.linkColor === 'node' ? 0.9 : 0
-    FAMILY.forEach((f, i) => u.uFam.value[i].set(s.graph.linkColors?.[f] ?? '#8fa6cc'))
+    u.uTint.value = s.graph.linkColor === 'node' ? 1 : 0
+    FAMILY.forEach((f, i) => u.uFam.value[i].set((f === 'problem' || f === 'active') && s.graph.linkColor === 'node' ? s.appearance.accent : (s.graph.linkColors?.[f] ?? '#8fa6cc'))) // no colour in a theme that has none
     u.uFog.value = this.flat ? 0 : (s.graph3d.depth ?? 0.5) * 0.95
     u.uDrift.value = still || m.link > 2 ? 0 : 0.0035 * s.graph3d.speed
     u.uPulse.value = s.activity.size
     u.uPGlow.value = 0.4 + s.activity.glow
     // surroundings
     const effect = th.effect && th.effect !== 'auto' ? th.effect : env.effect
-    u.uEnv.value = ENV_KEYS.indexOf(ENVS[th.id] ? th.id : 'space')
+    const sky = ENV_KEYS.indexOf(ENVS[th.id] ? th.id : 'space')
+    if (this.skyEnv !== sky) {
+      this.skyEnv = sky
+      const next = new THREE.Mesh(this.skyMesh.geometry, this.skyMat(sky))
+      void this.ready(next).then(() => {
+        const old = this.skyEnv === sky ? this.skyMesh.material : next.material
+        if (this.skyEnv === sky) this.skyMesh.material = next.material
+        ;(old as THREE.Material).dispose()
+        this.once = true
+      })
+    }
     u.uBright.value = th.brightness ?? 1
     u.uContrast.value = th.contrast ?? 1
     u.uBg.value.set(cu.bg ?? '#05060c')
@@ -1021,6 +1082,7 @@ export class Universe {
     u.uFogC.value.copy(c.set(custom ? cu.bg : env.ambient).multiplyScalar(custom ? 1 : 0.075 * (th.brightness ?? 1)))
     this.dust.visible = th.effects && !low && effect !== 'none'
     u.uFx.value = Math.max(0, EFFECT.indexOf(effect))
+    u.uStars.value = +(this.dust.visible && effect === 'stars')
     u.uMany.value = Math.min(1, th.density * 0.6)
     u.uSpeed.value = still ? 0 : th.speed
     u.uDust.value.set(custom ? cu.particle : env.dust)
@@ -1038,6 +1100,7 @@ export class Universe {
   }
   resize() {
     const w = this.canvas.clientWidth || 2, h = this.canvas.clientHeight || 2, d = this.r.getPixelRatio()
+    this.wide = w; this.tall = h
     this.r.setSize(w, h, false)
     this.composer.setPixelRatio(d)
     this.composer.setSize(w, h)
@@ -1074,7 +1137,8 @@ export class Universe {
     if (!still) u.uTime.value += dt
     // camera
     this.idle += dt
-    if (this.style === 'multiverse' && !still && this.cfg.v.spin !== false) u.uTurn.value += dt * 0.12
+    if (TURNING.includes(this.style) && !still && !this.morphing && this.cfg.v.spin !== false) u.uTurn.value += dt * 0.12
+    if (u.uLive.value && !still && !this.morphing) u.uLiveT.value += dt
     if (this.cfg.rotate && !still && !this.drag && this.idle > 0 && !this.flat) this.g.az += dt * this.cfg.rotate * Math.min(1, this.idle / 3) * (this.style === 'sunrise' ? 0 : FACING.includes(this.style) ? 0.03 * Math.cos(u.uTime.value * 0.3 * this.cfg.rotate) : 0.12)
     if (this.style === 'brain' && this.along.length && !this.morphing) u.uThread.value = still ? 1 : Math.min(1, u.uThread.value + dt * 0.8)
     if (this.style === 'hole' && !this.flat && !this.stale) {
@@ -1107,7 +1171,7 @@ export class Universe {
     u.uReach.value = 1.25
     // morph and dimming
     if (this.morphing) {
-      u.uMorph.value = Math.min(1, u.uMorph.value + dt / 1.9)
+      u.uMorph.value = Math.min(1, u.uMorph.value + dt / 2.4)
       if (u.uMorph.value >= 1) this.morphing = false
     }
     if (this.dimming) {

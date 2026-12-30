@@ -1,6 +1,6 @@
-//! The constellations: surfaces, curves and things seen in the sky, drawn by documents and the specks around them.
+//! The constellations: surfaces, curves and things seen in the sky, drawn by files and nothing else.
 use crate::graph::Graph;
-use crate::layout::{unit, Form, P};
+use crate::layout::{line, trace, unit, Form, Lines, OUTER, P};
 use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
@@ -111,7 +111,19 @@ fn lens(a: f32, m: f32, n: f32) -> f32 {
     ((m * a / 4.0).cos().abs() + (m * a / 4.0).sin().abs()).powf(-1.0 / n)
 }
 
-/// A surface or curve, the number of lines specks gather on in both directions, and the share that follows the first.
+/// The other side of a point on a surface. Between the two lies the inside: across a tube, across a round body, or
+/// across a heart. Some surfaces are open and have no inside.
+fn across(style: &str, u: f32, v: f32) -> Option<(f32, f32)> {
+    match style {
+        "torus" | "knot" | "lissajous" | "infinity" | "shell" => Some((u, (v + 0.5).fract())),
+        "globe" | "gem" | "hourglass" | "jelly" | "tornado" | "urchin" => {
+            Some(((u + 0.5).fract(), v))
+        }
+        "heart" => Some((1.0 - u, v)),
+        _ => None,
+    }
+}
+/// A surface or curve, the number of lines its outline has in both directions, and the share that follows the first.
 type Surface = (Box<dyn Fn(f32, f32) -> P>, f32, f32, f32);
 fn surface(style: &str, folds: f32) -> Option<Surface> {
     let many = |x: f32| (x * folds).round().max(1.0);
@@ -419,7 +431,8 @@ fn surface(style: &str, folds: f32) -> Option<Surface> {
     })
 }
 
-/// Where a document or one of its specks is. `gs` holds the documents of every subject, the best connected first.
+/// Where a file is. `gs` holds the files of every subject, the best connected first.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn form<'a>(
     g: &'a Graph,
     gs: Vec<Vec<usize>>,
@@ -427,6 +440,7 @@ pub(crate) fn form<'a>(
     style: &str,
     flat: bool,
     folds: f32,
+    lines: &mut Lines,
 ) -> Option<Form<'a>> {
     let (n, m) = (g.nodes.len(), gs.len().max(1));
     let all = gs.iter().map(|v| v.len()).sum::<usize>().max(1);
@@ -441,24 +455,29 @@ pub(crate) fn form<'a>(
     }
     let size: Vec<f32> = gs.iter().map(|v| v.len() as f32).collect();
     if let Some((f, cols, rows, share)) = surface(style, folds) {
-        return Some(Box::new(move |i, id, speck| {
-            let o = at[i].2 as f32;
-            let (mut u, mut v) = ((o + 0.5) / all as f32, (o * 0.618_034).fract());
-            if speck {
-                let k = unit(id, 2);
-                if k < share {
-                    (u, v) = ((u * cols).round() / cols, unit(id, 3));
-                } else if k < 0.95 {
-                    (u, v) = (u + nz(id, 3) * 0.05, (v * rows).round() / rows);
+        // Few files would be lost on many lines, so there are only as many lines as they can draw.
+        let few = (all as f32 / 2400.0).sqrt().clamp(0.18, 1.0);
+        let (cols, rows) = ((cols * few).round().max(5.0), (rows * few).round().max(2.0));
+        let style = style.to_string();
+        return Some(Box::new(move |i, id, outline| {
+            let (c, k, o) = at[i];
+            // Every subject has a stretch of its own.
+            let mut u = ((o - k) as f32 + unit(id, 3) * size[c]) / all as f32;
+            let mut v = unit(id, 4);
+            let full = (k as f32 + 0.5) / size[c] * all as f32 / OUTER;
+            if outline && full < 0.68 {
+                if unit(id, 2) < share {
+                    u = (u * cols).round() / cols;
                 } else {
-                    (u, v) = (u + nz(id, 3) * 0.03, unit(id, 4));
+                    v = (v * rows).round() / rows;
                 }
             }
-            let p = f(u.rem_euclid(1.0), v.clamp(0.0, 1.0));
-            if speck {
-                add(p, puff(id, 5, 0.008))
-            } else {
-                p
+            let (u, v) = (u.rem_euclid(1.0), v.clamp(0.0, 1.0));
+            let p = f(u, v);
+            match across(&style, u, v) {
+                Some((x, y)) if !outline => mix(p, f(x, y), 0.5 - 0.5 * unit(id, 5).sqrt()),
+                None if !outline => add(p, puff(id, 5, 0.035)),
+                _ => p,
             }
         }));
     }
@@ -474,26 +493,34 @@ pub(crate) fn form<'a>(
     Some(match style {
         // A crystal of documents. The layers are subjects.
         "lattice" => {
-            let side = (all as f32).cbrt().ceil().max(2.0) as usize;
+            let side = ((all as f32 * 2.7).cbrt() + 1.5)
+                .min(16.0)
+                .max((all as f32).cbrt());
+            let side = side.ceil().max(2.0) as usize;
             let step = 2.3 / (side - 1) as f32;
-            Box::new(move |i, id, speck| {
-                let o = at[i].2;
-                let mut p =
-                    [o % side, o / side / side, o / side % side].map(|x| x as f32 * step - 1.15);
-                if speck {
-                    let axis = (unit(id, 2) * 3.0) as usize % 3;
-                    p[axis] = (p[axis] + step * unit(id, 3)).min(1.15);
-                }
-                p
-            })
+            let cell = move |k: usize| [k % side, k / side / side, k / side % side];
+            // Edges first, then the faces, then the inside.
+            let rank = |k: usize| {
+                let out = |x: &usize| *x == 0 || *x == side - 1;
+                (
+                    3 - cell(k).iter().filter(|x| out(x)).count().min(2),
+                    unit(k as i64, 3),
+                )
+            };
+            let mut open: Vec<usize> = (0..side * side * side).collect();
+            open.sort_by(|a, b| rank(*a).partial_cmp(&rank(*b)).unwrap());
+            open.truncate(all);
+            open.sort_unstable_by_key(|&k| (cell(k)[1], k));
+            Box::new(move |i, _, _| cell(open[at[i].2]).map(|x| x as f32 * step - 1.15))
         }
         // Every document is a seed on its own stalk, as far out as it is well connected.
         "dandelion" => Box::new(move |i, id, speck| {
             let p = mul(on_ball(at[i].2 as f32, all), 1.05 + 0.65 * strong(i));
-            match speck {
-                true if unit(id, 2) < 0.5 => add(mul(p, unit(id, 3)), puff(id, 4, 0.004)),
-                true => add(p, puff(id, 4, 0.075)),
-                false => p,
+            // The head of seeds first, then the stalks they stand on.
+            if speck {
+                p
+            } else {
+                mul(p, unit(id, 3))
             }
         }),
         // A tree: subjects are its branches, documents the leaves.
@@ -511,13 +538,13 @@ pub(crate) fn form<'a>(
                 .collect();
             Box::new(move |i, id, speck| {
                 let (c, _, _) = at[i];
-                let own = g.nodes[i].id;
                 let (mid, r) = crown[c];
-                let leaf = add(mid, mul(norm(puff(own, 31, 1.0)), r * unit(own, 40).cbrt()));
-                if !speck {
-                    return leaf;
-                }
-                if unit(id, 2) < 0.62 {
+                let deep = if speck { 1.0 } else { unit(id, 40).cbrt() };
+                let leaf = add(
+                    mid,
+                    mul(on_ball(at[i].1 as f32, size[c] as usize), r * deep),
+                );
+                if unit(id, 2) < if speck { 0.42 } else { 0.25 } {
                     // From the root along the trunk and the branch to the leaf.
                     let t = unit(id, 3);
                     let fork = [mid[0] * 0.12, -0.45, mid[2] * 0.12];
@@ -551,7 +578,7 @@ pub(crate) fn form<'a>(
                         ],
                     );
                 }
-                add(leaf, puff(id, 4, 0.06))
+                leaf
             })
         }
         // Subjects are knots in a web, held together by threads of light.
@@ -594,7 +621,7 @@ pub(crate) fn form<'a>(
         "comets" => Box::new(move |i, id, speck| {
             let (c, k, _) = at[i];
             let mut t = ((k as f32 + 0.5) / size[c]).powf(1.3);
-            if speck {
+            if !speck {
                 t = (t * unit(id, 2).powf(0.6) + 0.03 * unit(id, 3)).min(1.0);
             }
             let (q, r) = (
@@ -616,8 +643,7 @@ pub(crate) fn form<'a>(
             let s = if c % 2 == 0 { 1.0 } else { -1.0 };
             let mut r = 0.05 + 1.0 * ((k as f32 + 0.5) / size[c]).powf(0.62);
             // Two arms for each galaxy, whatever the subjects are, around a round and bright middle.
-            let mut a =
-                (k % 2) as f32 * PI + nz(g.nodes[i].id, 3) * (0.30 + 0.9 * (-r * 4.0).exp());
+            let mut a = (k % 2) as f32 * PI + nz(id, 3) * (0.30 + 0.9 * (-r * 4.0).exp());
             if speck {
                 if unit(id, 2) > 0.58 {
                     r = 0.30 * unit(id, 3).sqrt() * if unit(id, 6) < 0.45 { 0.6 } else { 3.0 };
@@ -649,14 +675,12 @@ pub(crate) fn form<'a>(
             add(p, [0.92 * s, 0.14 * s, 0.0])
         }),
         // Light trapped around nothing. The newest documents are the closest to falling in.
-        "hole" => Box::new(move |i, id, speck| {
-            let mut r = 0.86 + 1.15 * (1.0 - age[i]).powf(1.25);
-            let mut a = unit(g.nodes[i].id, 4) * TAU;
-            if speck {
-                let q = r + nz(id, 6) * 0.12;
-                r = (q / 0.020).round() * 0.020 + nz(id, 5) * 0.003;
-                a += nz(id, 7) * 1.1;
-            }
+        "hole" => Box::new(move |i, id, _| {
+            // The rings it falls through, as many as there are files to draw them.
+            let ring = (0.55 / (all as f32).sqrt()).max(0.020);
+            let r = 0.66 + 1.35 * (1.0 - age[i]).powf(1.25) + nz(id, 6) * 0.06;
+            let r = (r / ring).round() * ring + nz(id, 5) * 0.003;
+            let a = unit(id, 4) * TAU;
             turn(
                 [r * a.cos(), nz(id, 8) * 0.012 * r, r * a.sin()],
                 0.10,
@@ -677,25 +701,20 @@ pub(crate) fn form<'a>(
                 .for_each(|(k, &i)| core[i] = k);
             Box::new(move |i, id, speck| {
                 let k = unit(id, 2);
-                let p = if speck && k < 0.30 {
+                let p = if core[i] >= crust && k < 0.30 {
                     let t = unit(id, 3).powf(1.3);
                     let w = 0.012 + 0.16 * t * t;
                     let y = (0.32 + 1.75 * t) * if k < 0.15 { 1.0 } else { -1.0 };
                     [nz(id, 5) * w, y, nz(id, 6) * w]
                 } else if core[i] < crust {
-                    mul(
-                        on_ball(
-                            core[i] as f32 + if speck { unit(id, 3) } else { 0.0 },
-                            crust,
-                        ),
-                        0.33,
-                    )
+                    let deep = if speck { 1.0 } else { unit(id, 3).cbrt() };
+                    mul(on_ball(core[i] as f32, crust), 0.33 * deep)
                 } else {
                     let o = at[i].2 as f32 / all as f32;
                     let line = (o * 27.0).floor();
                     let l = 0.95 + 0.45 * (line % 3.0);
-                    let a = line * TAU / 27.0 + if speck { 0.0 } else { nz(id, 5) * 0.03 };
-                    let h = PI * (0.12 + 0.76 * if speck { unit(id, 3) } else { unit(id, 4) });
+                    let a = line * TAU / 27.0 + if speck { 0.0 } else { nz(id, 5) * 0.10 };
+                    let h = PI * (0.12 + 0.76 * unit(id, 4));
                     let r = l * h.sin().powi(2);
                     [
                         r * h.sin() * a.cos(),
@@ -715,14 +734,14 @@ pub(crate) fn form<'a>(
                 (0.04 + 0.27 * (size[c] / all as f32).sqrt()).min(0.62 / (m as f32).sqrt() + 0.05);
             let lean = nz(c as i64 + 1, 3) * 0.16;
             let q = unit(id, 2);
-            if speck && q < 0.08 {
+            if k > 5 && q < 0.05 {
                 return mul(norm(puff(id, 3, 1.0)), 0.13 + 0.05 * unit(id, 9).powi(3));
             }
             let mid = [r * a.cos(), 0.0, r * a.sin()];
-            let p = if speck && q < 0.46 {
+            let p = if k > 5 && q < 0.30 {
                 let b = a - TAU * unit(id, 3).powf(1.5);
                 [r * b.cos(), 0.0, r * b.sin()]
-            } else if speck && q < 0.62 {
+            } else if k > 5 && q < 0.44 {
                 let b = TAU * unit(id, 3);
                 let w = big * (1.55 + 0.35 * (unit(id, 4) * 4.0).floor() / 4.0);
                 add(
@@ -730,8 +749,8 @@ pub(crate) fn form<'a>(
                     turn([w * b.cos(), 0.0, w * b.sin()], 0.5 + c as f32, 0, 1),
                 )
             } else {
-                let k = k as f32 + if speck { unit(id, 5) } else { 0.0 };
-                add(mid, mul(on_ball(k, size[c] as usize), big))
+                let deep = if speck { 1.0 } else { unit(id, 5).cbrt() };
+                add(mid, mul(on_ball(k as f32, size[c] as usize), big * deep))
             };
             turn(p, lean, 0, 1)
         }),
@@ -774,39 +793,36 @@ pub(crate) fn form<'a>(
                 let v = &stars[c];
                 let put =
                     |[x, y]: [f32; 2], r: f32| mul(norm(add(d, add(mul(e, x), mul(f, y)))), r);
-                if !speck && k < v.len() {
+                if k < v.len() {
                     return put(v[k], 1.6);
                 }
-                let j = if k < v.len() {
-                    k
-                } else {
-                    (unit(id, 2) * v.len() as f32) as usize % v.len()
-                };
+                let j = (unit(id, 2) * v.len() as f32) as usize % v.len();
                 let (a, b, t) = (v[j], v[joins[c][j]], unit(id, 3));
                 let on = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-                if speck && unit(id, 4) < 0.72 {
+                if speck && unit(id, 4) < 0.62 {
                     return add(put(on, 1.6), puff(id, 5, 0.004));
                 }
-                add(put(on, 1.6), puff(id, 5, if speck { 0.22 } else { 0.13 }))
+                add(put(on, 1.6), puff(id, 5, 0.20))
             })
         }
         "calendar" | "spiral" | "weave" | "sunrise" | "portal" => {
-            let up = style == "sunrise";
-            let f = chart(g, &gs, &at, all, style, folds, flat);
+            let up = matches!(style, "sunrise" | "weave");
+            let mut own = vec![];
+            let f = chart(g, &gs, &at, all, style, folds, flat, &mut own);
+            let lay = move |[x, y, h]: P| match (flat, up) {
+                (true, _) => [x, y, 0.0],
+                (_, true) => [x, y, h],
+                _ => [x, h, -y],
+            };
+            lines.extend(own.into_iter().map(|(p, i)| (lay(p), i)));
             // Paper shows the drawing as it is. In space it lies on the ground and rises from it.
-            Box::new(move |i, id, speck| {
-                let [x, y, h] = f(i, id, speck);
-                match (flat, up) {
-                    (true, _) => [x, y, 0.0],
-                    (_, true) => [x, y, h],
-                    _ => [x, h, -y],
-                }
-            })
+            Box::new(move |i, id, speck| lay(f(i, id, speck)))
         }
         _ => return None,
     })
 }
 /// Charts of the vault's own dates and connections: across, up, and how high above the page.
+#[allow(clippy::too_many_arguments)]
 fn chart<'a>(
     g: &'a Graph,
     gs: &[Vec<usize>],
@@ -815,6 +831,7 @@ fn chart<'a>(
     style: &str,
     folds: f32,
     flat: bool,
+    lines: &mut Lines,
 ) -> Form<'a> {
     let n = g.nodes.len();
     let mut order: Vec<f32> = at.iter().map(|x| (x.2 as f32 + 0.5) / all as f32).collect();
@@ -829,7 +846,7 @@ fn chart<'a>(
             }
         }
     }
-    if matches!(style, "portal" | "sunrise") {
+    if matches!(style, "portal" | "sunrise" | "weave") {
         // The best connected in the middle, the rest falling away evenly to both sides.
         let mut k = 0;
         for v in gs {
@@ -849,21 +866,6 @@ fn chart<'a>(
             }
         }
     }
-    // Connections to other subjects are few and tell the most, so more than half of the specks go to those.
-    let away: Vec<Vec<usize>> = near
-        .iter()
-        .enumerate()
-        .map(|(i, v)| v.iter().copied().filter(|&j| row[i] != row[j]).collect())
-        .collect();
-    let other = move |i: usize, id: i64| {
-        let v = if away[i].is_empty() || unit(id, 9) < 0.4 {
-            &near[i]
-        } else {
-            &away[i]
-        };
-        v.get((unit(id, 2) * v.len() as f32) as usize)
-            .map(|&j| (j, v.len()))
-    };
     // Day of the change, how many changed that day, and which of them this is.
     let day = |i: usize| g.nodes[i].modified.div_euclid(86_400_000);
     let mut days: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
@@ -893,129 +895,147 @@ fn chart<'a>(
         }
     }
     match style {
-        // One row of weeks per year, newest at the front.
+        // A square for every day and a column for every week, in as many rows as fill the page best. The newest day is
+        // the last one. "days" in universe.ts draws the squares and has to agree.
         "calendar" => {
             let week = |d: i64| (d + 3).div_euclid(7);
-            // shortcut: years before the last six share the oldest row, more rows when someone keeps that many
-            let years = ((week(last) - week(first)) / 53 + 1).min(6);
-            let cols = if years == 1 {
-                (week(last) - week(first) + 1).max(8)
-            } else {
-                53
-            };
-            let cell = (3.6 / cols as f32).min(2.4 / (years * 8) as f32);
+            let weeks = week(last) - week(first) + 1;
+            let rows = ((weeks as f32 / 15.0).sqrt().round() as i64).max(1);
+            let cols = ((weeks + rows - 1) / rows).max(8);
+            let cell = (3.7 / cols as f32).min(2.3 / (rows * 8 - 1) as f32);
             Box::new(move |i, _, _| {
                 let d = day(i);
-                let back = week(last) - week(d);
-                let year = (back / 53).min(years - 1);
-                let col = cols - 1 - if back / 53 > year { 52 } else { back % 53 };
-                // Documents lie side by side on the tile of their day, which the window draws.
+                let nth = rows * cols - 1 - (week(last) - week(d));
                 let many = days[&d].len();
-                let nth = (stack[i].0 * many as f32) as usize;
-                let side = (many as f32).sqrt().ceil() as usize;
-                let lie = |n: usize| 0.14 + 0.72 * (n as f32 + 0.5) / side as f32;
-                let (u, v) = (lie(nth % side), lie(nth / side));
-                let (x, y) = (
-                    col as f32 + u - cols as f32 / 2.0,
-                    (d + 3).rem_euclid(7) as f32 + v + year as f32 * 8.0
-                        - (years * 8 - 1) as f32 / 2.0,
-                );
-                [x * cell, -y * cell, 0.0]
+                let k = (stack[i].0 * many as f32) as usize;
+                // On paper they lie side by side on their day. In space they are stacked, so busy days are towers.
+                let side = if flat {
+                    (many as f32).sqrt().ceil() as usize
+                } else {
+                    2
+                };
+                let lie = |n: usize| 0.16 + 0.68 * (n as f32 + 0.5) / side as f32;
+                let (u, v) = if many == 1 {
+                    (0.5, 0.5)
+                } else {
+                    (lie(k % side), lie(k / side % side))
+                };
+                let x = (nth % cols) as f32 + u - cols as f32 / 2.0;
+                let y = (d + 3).rem_euclid(7) as f32 + v + (nth / cols) as f32 * 8.0
+                    - (rows * 8 - 1) as f32 / 2.0;
+                let floor = (cell * 0.42).min(1.1 / (busy / 4.0));
+                [x * cell, -y * cell, (k / 4) as f32 * floor + 0.012]
             })
         }
         "spiral" => {
             let span = (last - first).max(1) as f32;
             let turns = (span / 30.0 * folds).clamp(1.0, 14.0);
             let gap = 1.45 / turns;
-            Box::new(move |i, id, speck| {
-                let (k, tall, since) = stack[i];
-                let mut t = (day(i) - first) as f32 / span;
-                let mut out = 0.86 * tall * k;
-                if speck && unit(id, 2) < 0.45 {
-                    // The line of time itself, back to the day before.
-                    t = (t - unit(id, 3) * since.max(1.0) / span).max(0.0);
-                    out = 0.0;
-                } else {
-                    t += (unit(id, 4) - 0.5) * 0.7 / span;
-                    out = if speck {
-                        0.86 * tall * unit(id, 5)
-                    } else {
-                        out
-                    };
-                }
-                let (r, a) = (
-                    0.38 + (1.45 - gap * 0.8).max(0.3) * t + if flat { out * gap } else { 0.0 },
-                    TAU * (turns * t + 0.25),
-                );
+            // Time as a line, from the first day to the last. It never crosses itself: a day further out is later.
+            let on = move |t: f32, out: f32| -> P {
+                let r = 0.38 + (1.45 - gap * 0.8).max(0.3) * t + if flat { out * gap } else { 0.0 };
+                let a = TAU * (turns * t + 0.25);
                 [
                     r * a.cos(),
                     -r * a.sin(),
                     if flat { 0.0 } else { out * 0.9 },
                 ]
-            })
-        }
-        "weave" => {
-            let put = |u: f32| (u - 0.5) * 3.1;
-            // Where each subject begins and ends.
-            let mut span = vec![(1f32, 0f32); gs.len()];
-            for &i in gs.iter().flatten() {
-                let s = &mut span[row[i]];
-                *s = (s.0.min(order[i]), s.1.max(order[i]));
+            };
+            let steps = (turns * 90.0) as usize;
+            let mut by: Vec<usize> = gs.iter().flatten().copied().collect();
+            by.sort_by_key(|&i| g.nodes[i].modified);
+            for s in 0..if by.is_empty() { 0 } else { steps } {
+                let t = s as f32 / steps as f32;
+                let i = by.partition_point(|&i| ((day(i) - first) as f32) < t * span);
+                line(
+                    lines,
+                    by[i.min(by.len() - 1)],
+                    on(t, 0.0),
+                    on((s + 1) as f32 / steps as f32, 0.0),
+                );
             }
-            Box::new(move |i, id, speck| {
-                let (x, q, t) = (put(order[i]), unit(id, 3), unit(id, 4));
-                if !speck {
-                    return [x, -x, 0.0];
-                }
-                let (lo, hi) = (put(span[row[i]].0), put(span[row[i]].1));
-                if q < 0.16 {
-                    // A frame around what the subject keeps to itself.
-                    let (e, side) = (lo + (hi - lo) * t, if unit(id, 6) < 0.5 { lo } else { hi });
-                    return if unit(id, 7) < 0.5 {
-                        [e, -side, 0.0]
-                    } else {
-                        [side, -e, 0.0]
-                    };
-                }
-                if q < 0.24 {
-                    let e = put(t);
-                    return if unit(id, 7) < 0.5 {
-                        [e, -lo, 0.0]
-                    } else {
-                        [lo, -e, 0.0]
-                    };
-                }
-                match other(i, id) {
-                    Some((j, _)) => [
-                        x + nz(id, 5) * 0.004,
-                        -put(order[j]) + nz(id, 6) * 0.004,
-                        if row[i] == row[j] { 0.05 } else { 0.30 } * unit(id, 7),
-                    ],
-                    None => [x, -x, 0.0],
-                }
+            // Every day with changes stands on that line, as high as it was busy.
+            for v in days.values() {
+                let t = (day(v[0]) - first) as f32 / span;
+                line(lines, v[0], on(t, 0.0), on(t, 0.86 * stack[v[0]].1));
+            }
+            Box::new(move |i, _, _| {
+                let (k, tall, _) = stack[i];
+                on((day(i) - first) as f32 / span, 0.86 * tall * k)
             })
         }
-        // A ring of documents around a funnel of light, or half of it like a sun behind the horizon. The window draws the ring and keeps the specks flowing: "flow" in shaders.ts has to agree.
+        // All files in one line, sorted by subject. The better connected hang the lower, and the window draws every
+        // connection as an arch above.
+        "weave" => {
+            let most = near.iter().map(|v| v.len()).max().unwrap_or(1).max(1) as f32;
+            let put = move |i: usize, y: f32| -> P { [(order[i] - 0.5) * 3.7, -0.78 - y, 0.0] };
+            let deep: Vec<f32> = near
+                .iter()
+                .map(|v| 0.04 + 0.50 * (v.len() as f32 / most).sqrt())
+                .collect();
+            for &i in gs.iter().flatten() {
+                line(lines, i, put(i, 0.0), put(i, deep[i]));
+            }
+            Box::new(move |i, _, _| put(i, deep[i]))
+        }
+        // A ring of files, or half of it like a sun behind the horizon. Their light falls towards the middle, the
+        // further the better they are connected. When the ring is full, further files follow it inside.
         _ => {
             let half = style == "sunrise";
             let m = gs.len().max(1);
             let whole = if half { PI } else { TAU };
             let gap = 0.03f32.min(whole * 0.2 / m as f32);
             let (r, low) = if half { (1.9, -0.9) } else { (1.42, 0.0) };
-            Box::new(move |i, id, speck| {
-                let mut a = order[i] * (whole - gap * m as f32) + gap * (row[i] as f32 + 0.5);
+            let at = at.to_vec();
+            let size: Vec<f32> = gs.iter().map(|v| v.len() as f32).collect();
+            let full = move |i: usize| (at[i].1 as f32 + 0.5) / size[at[i].0] * all as f32;
+            let angle = move |i: usize| {
+                let a = order[i] * (whole - gap * m as f32) + gap * (row[i] as f32 + 0.5);
                 if half {
-                    a = PI - a;
+                    PI - a
+                } else {
+                    a
                 }
-                if !speck {
-                    return [r * a.cos(), low + r * a.sin(), 0.0];
+            };
+            // The way of light from the ring (0) to the middle (1).
+            let way = move |a: f32, q: f32| -> P {
+                let (d, a) = if half {
+                    (r * (1.0 - 0.94 * q), a)
+                } else {
+                    (r * (1.0 - q).sqrt(), a + 2.3 * q.powf(1.4))
+                };
+                [d * a.cos(), low + d * a.sin(), 0.0]
+            };
+            let most = near.iter().map(|v| v.len()).max().unwrap_or(1).max(1) as f32;
+            let on: Vec<usize> = gs
+                .iter()
+                .flatten()
+                .copied()
+                .filter(|&i| full(i) < 1400.0)
+                .collect();
+            for &i in on.iter().step_by(on.len().div_ceil(520).max(1)) {
+                let deep = 0.30 + 0.68 * (near[i].len() as f32 / most).powf(0.4);
+                let steps = if half { 1 } else { 16 };
+                let p: Vec<P> = (0..=steps)
+                    .map(|k| way(angle(i), deep * k as f32 / steps as f32))
+                    .collect();
+                trace(lines, i, &p);
+            }
+            Box::new(move |i, id, _| {
+                if full(i) < 1400.0 {
+                    return way(angle(i), 0.0);
                 }
                 let q = unit(id, 2);
-                let d = r * 0.845 * if half { q.sqrt() } else { (1.0 - q).sqrt() };
-                if !half {
-                    a += 2.3 * q.powf(1.4);
-                }
-                [d * a.cos(), low + d * a.sin(), nz(id, 3) * 0.004]
+                let mut p = way(
+                    angle(i),
+                    if half {
+                        1.0 - q.sqrt()
+                    } else {
+                        0.03 + 0.97 * q
+                    },
+                );
+                p[2] = nz(id, 3) * 0.004;
+                p
             })
         }
     }

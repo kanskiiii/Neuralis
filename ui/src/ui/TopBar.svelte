@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pop as grown } from '../lib/move'
   import { locale, told } from '../lib/i18n'
   import { SlidersHorizontal, ChevronDown, Filter, Crosshair, SquareDashedMousePointer, Bookmark, Expand, LoaderCircle, X, Trash2, RotateCcw } from '@lucide/svelte'
   import { KIND_LABEL, KINDS } from '../lib/graph'
@@ -88,11 +89,11 @@
     <button class="t look" class:on={st.studio} aria-pressed={st.studio} onclick={() => (st.studio = !st.studio)} title={keyOf('look')}><SlidersHorizontal size={15} />Appearance</button>
   </div>
   {#if busy.length}
-    <button class="glass pill task" onclick={() => { st.panels.bottom = true; st.bottomTab = 'tasks' }}><span class="spin"><LoaderCircle size={14} /></span><span class="cut">{told(busy[0].title)}</span><span class="num dim">{num(busy[0].done)} / {num(busy[0].total)}</span><u style:width={`${(busy[0].done / Math.max(1, busy[0].total)) * 100}%`}></u></button>
+    <button class="glass pill task" transition:grown onclick={() => { st.panels.bottom = true; st.bottomTab = 'tasks' }}><span class="spin"><LoaderCircle size={14} /></span><span class="cut">{told(busy[0].title)}</span><span class="num dim">{num(busy[0].done)} / {num(busy[0].total)}</span><u style:width={`${(busy[0].done / Math.max(1, busy[0].total)) * 100}%`}></u></button>
   {/if}
 
   {#if pop}
-    <div class="glass pop {pop}">
+    <div class="glass over pop {pop}" transition:grown={{ y: -12 }}>
       {#if pop === 'style'}
         <Styles about />
         {#if st.dirtyLayout || st.s.ui.layouts?.[slot]}<div class="row end">{#if st.dirtyLayout}<button class="btn sm" onclick={keepLayout}>Keep my arrangement</button>{/if}<button class="btn sm quiet" onclick={reset}><RotateCcw size={13} />Reset positions</button></div>{/if}
@@ -117,7 +118,7 @@
   .t { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 11px 0 5px; border-radius: 99px; font-weight: 540; white-space: nowrap; transition: background .18s } .t.look { padding: 0 13px } .t:hover, .t.on { background: var(--fill2) } .pic :global(.dots) { stroke-width: 1.7px } .pic { width: 36px; height: 22px; border-radius: 99px; overflow: hidden }
   .ib { border-radius: 99px; position: relative } .ib b { position: absolute; top: 1px; right: 0; min-width: 14px; height: 14px; border-radius: 9px; font-size: 9.5px; line-height: 14px; text-align: center; background: #fff; color: #071018 }
   .task { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 14px; max-width: 320px; overflow: hidden } .task u { position: absolute; left: 0; bottom: 0; height: 2px; background: #fff; transition: width .3s } .spin { display: grid; animation: spin 1s linear infinite } @keyframes spin { to { transform: rotate(360deg) } }
-  .pop { position: absolute; top: 54px; left: 50%; translate: -50% 0; padding: 12px; display: flex; flex-direction: column; gap: 10px; width: 380px; animation: pop .3s var(--ease); background: rgba(var(--pane), .86); z-index: 5 } @keyframes pop { from { opacity: 0; transform: translateY(-8px) scale(.97) } }
+  .pop { position: absolute; top: 54px; left: 50%; translate: -50% 0; padding: 12px; display: flex; flex-direction: column; gap: 10px; width: 380px; z-index: 5 }
   .pop.style { width: min(660px, 90vw) }
   .pop.snap { width: 320px } .wrapr { display: flex; flex-wrap: wrap; gap: 5px } .end { justify-content: flex-end } .legend { max-height: 340px } .leg { min-height: 34px; padding: 2px 8px; border-radius: 8px } .leg:hover { background: var(--fill) } input[type=checkbox] { appearance: auto; accent-color: #fff; width: 16px; height: 16px }
 </style>

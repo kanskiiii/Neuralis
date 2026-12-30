@@ -21,6 +21,9 @@ pub struct Request {
     pub system: String,
     pub messages: Vec<Value>, // {role, blocks} in Neuralis' own block format
     pub tools: Vec<Value>,    // {name, description, schema}
+    pub effort: String,       // how hard the model works; empty is its own default
+    pub fast: bool,
+    pub last: bool, // no more tool calls, only an answer
 }
 #[derive(Default, Debug)]
 pub struct Turn {
@@ -28,6 +31,7 @@ pub struct Turn {
     pub input: u64,
     pub output: u64,
     pub stop: String,
+    pub model: String, // the one that really answered
 }
 pub enum Delta<'a> {
     Text(&'a str),
@@ -186,6 +190,44 @@ fn to_openai(system: &str, m: &[Value]) -> Vec<Value> {
     out
 }
 
+/// Family and version of a Claude model: "claude-opus-5-6" is ("opus", 5, 6). A date behind the name is not a version.
+fn claude_version(id: &str) -> Option<(&str, u32, u32)> {
+    let mut p = id.strip_prefix("claude-")?.split('-');
+    let (family, major) = (p.next()?, p.next()?.parse().ok()?);
+    let minor = p.next().and_then(|x| x.parse().ok()).filter(|x| *x < 100);
+    Some((family, major, minor.unwrap_or(0)))
+}
+/// Thinking and effort, in the form the chosen Claude model accepts. Models before 4.6 know neither, except Opus 4.5.
+fn claude_effort(b: &mut Value, model: &str, effort: &str, longest: u64) {
+    let v = claude_version(model);
+    let thinks = v.is_some_and(|(_, a, b)| (a, b) >= (4, 6));
+    if !effort.is_empty() && (thinks || v == Some(("opus", 4, 5))) {
+        let old = v.is_some_and(|(_, a, b)| (a, b) <= (4, 6));
+        b["output_config"] = json!({ "effort": match effort {
+            "xhigh" if old => "high",
+            "max" if v == Some(("opus", 4, 5)) => "high",
+            e => e,
+        } });
+    }
+    if thinks {
+        b["thinking"] = json!({ "type": "adaptive", "display": "summarized" });
+        // Thinking counts towards the limit, so it gets room of its own on top of the longest answer.
+        let room = match effort {
+            "low" => 8_000,
+            "" | "medium" => 24_000,
+            "high" => 40_000,
+            _ => 64_000,
+        };
+        b["max_tokens"] = json!((longest + room)
+            .min(if v.is_some_and(|(_, a, _)| a < 5) {
+                64_000
+            } else {
+                128_000
+            })
+            .max(longest));
+    }
+}
+
 /// Sends the request and calls `on` for every piece of the answer.
 pub fn stream(
     p: &Provider,
@@ -199,6 +241,14 @@ pub fn stream(
         if !r.tools.is_empty() {
             b["tools"] = json!(r.tools.iter().map(|t| json!({ "name": t["name"], "description": t["description"], "input_schema": t["schema"] })).collect::<Vec<_>>());
         }
+        claude_effort(&mut b, &r.model, &r.effort, p.max_tokens);
+        if r.fast {
+            b["speed"] = json!("fast");
+        }
+        // The list of tools stays as it was: a changed one would make the thinking so far invalid.
+        if r.last && !r.tools.is_empty() {
+            b["tool_choice"] = json!({ "type": "none" });
+        }
         (format!("{}/v1/messages", p.base), b)
     } else {
         let mut b = json!({ "model": r.model, "stream": true, "stream_options": { "include_usage": true }, "messages": to_openai(&r.system, &r.messages) });
@@ -209,6 +259,12 @@ pub fn stream(
         }] = json!(p.max_tokens);
         if !r.tools.is_empty() {
             b["tools"] = json!(r.tools.iter().map(|t| json!({ "type": "function", "function": { "name": t["name"], "description": t["description"], "parameters": t["schema"] } })).collect::<Vec<_>>());
+        }
+        if r.last && !r.tools.is_empty() {
+            b["tool_choice"] = json!("none");
+        }
+        if !r.effort.is_empty() {
+            b["reasoning_effort"] = json!(r.effort);
         }
         (format!("{}/chat/completions", p.base), b)
     };
@@ -329,6 +385,7 @@ impl Assembler {
         match v["type"].as_str().unwrap_or("") {
             "message_start" => {
                 let u = &v["message"]["usage"];
+                self.turn.model = v["message"]["model"].as_str().unwrap_or("").into();
                 self.turn.input = [
                     "input_tokens",
                     "cache_creation_input_tokens",
@@ -396,6 +453,9 @@ impl Assembler {
             self.turn.input = u["prompt_tokens"].as_u64().unwrap_or(0);
             self.turn.output = u["completion_tokens"].as_u64().unwrap_or(0);
         }
+        if let Some(m) = v["model"].as_str().filter(|m| !m.is_empty()) {
+            self.turn.model = m.into();
+        }
         let c = &v["choices"][0];
         let d = &c["delta"];
         if let Some(s) = d["reasoning_content"]
@@ -455,6 +515,30 @@ impl Assembler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn effort_fits_the_model() {
+        let ask = |m: &str, e: &str| {
+            let mut b = json!({ "max_tokens": 8192 });
+            claude_effort(&mut b, m, e, 8192);
+            (
+                b["output_config"]["effort"].as_str().map(String::from),
+                b["thinking"]["type"].is_string(),
+                b["max_tokens"].as_u64().unwrap(),
+            )
+        };
+        let s = |x: &str| Some(x.to_string());
+        assert_eq!(ask("claude-opus-5-6", "xhigh"), (s("xhigh"), true, 72_192));
+        assert_eq!(ask("claude-opus-5-5", ""), (None, true, 32_192));
+        assert_eq!(ask("claude-fable-5", "max"), (s("max"), true, 72_192));
+        assert_eq!(ask("claude-opus-4-6", "xhigh"), (s("high"), true, 64_000));
+        assert_eq!(
+            ask("claude-opus-4-5-20251101", "max"),
+            (s("high"), false, 8192)
+        );
+        assert_eq!(ask("claude-haiku-4-5", "high"), (None, false, 8192));
+        assert_eq!(ask("claude-opus-4-20250514", "high"), (None, false, 8192));
+        assert_eq!(ask("something-else", "high"), (None, false, 8192));
+    }
     #[test]
     fn assembles_both_formats() {
         let mut a = Assembler::default();

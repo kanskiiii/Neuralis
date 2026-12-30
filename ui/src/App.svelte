@@ -31,6 +31,8 @@
   import Chat from './ui/Chat.svelte'
   import BrainMark from './ui/BrainMark.svelte'
   import { lens } from './lib/lens'
+  import { pop, shade } from './lib/move'
+  import { palette } from './lib/looks.svelte'
   import { watch } from './lib/update.svelte'
 
   let canvas: HTMLCanvasElement, overlay: HTMLCanvasElement
@@ -52,6 +54,16 @@
     window.addEventListener('beforeunload', () => void flush())
     return () => u.destroy()
   })
+  /** The light on a pane follows the pointer. */
+  const shine = (e: PointerEvent) => {
+    const g = (e.target as Element).closest?.<HTMLElement>('.glass')
+    if (!g || e.buttons) return
+    const b = g.getBoundingClientRect()
+    g.style.setProperty('--mx', `${e.clientX - b.left}px`)
+    g.style.setProperty('--my', `${e.clientY - b.top}px`)
+  }
+  // What shines through the glass has the colours of the theme.
+  $effect(() => { const l = palette.list, n = l.length, r = document.documentElement.style; r.setProperty('--a1', st.s?.appearance?.accent ?? l[0]); r.setProperty('--a2', l[Math.floor(n / 3)]); r.setProperty('--a3', l[Math.floor(n * 2 / 3)]) })
   const sheet = $derived(!st.space)
   // These pages keep their place, scroll and text while you are elsewhere. They are made on the first visit.
   const KEEP: Partial<Record<View, any>> = { home: Home, spine: Spine, library: Library, insights: Insights, settings: Settings, ai: Ai, code: Code }
@@ -87,11 +99,11 @@
   $effect(() => { document.title = st.view === 'doc' ? `${st.tabs.find((t) => t.id === st.tab)?.name ?? ''} – Neuralis` : 'Neuralis' })
 </script>
 
-<svelte:window onkeydown={(e) => shortcut(e)} />
+<svelte:window onkeydown={(e) => shortcut(e)} onpointermove={shine} />
 
 <canvas class="sky" bind:this={canvas}></canvas>
 <canvas class="names" bind:this={overlay} class:away={sheet && !st.hole && st.view !== 'timeline'}></canvas>
-<div class="veil" class:on={sheet && !st.hole && st.view !== 'timeline' && st.ready}></div>
+<div class="aura" class:on={sheet && st.view !== 'timeline'} class:soft={!!st.hole} data-at={st.view}><i></i><i></i><i></i></div>
 {#if !st.panels.left}<div class="grip" role="presentation" onpointerdown={(e) => e.button === 0 && desktop && win('drag')} ondblclick={() => win('maximize')}></div>{/if}
 
 {#if failed}
@@ -118,10 +130,10 @@
   {#if st.space && empty}<div class="none" style:left={`${L}px`} style:right={`${R}px`}><b>Your brain grows from your documents</b><span class="dim">Add the first one and it appears here.</span><button class="btn go" onclick={() => (st.view = 'import')}>Import files</button></div>{/if}
   {#if st.hover.id && st.space && !menu.on}<Hover />{/if}
   {#if menu.on}<Menu {...menu} close={() => (menu.on = false)} />{/if}
-  {#if st.floating && st.view !== 'ai'}<div class="float glass sheet" use:lens={{ depth: 30 }}><Chat compact /></div>{/if}
-  {#if !st.floating && st.space && !st.bare}<button class="fab glass pill" style:right={`${R + 6}px`} style:bottom={`${B + 6}px`} use:lens={{ bezel: 18 }} onclick={() => (st.floating = true)} title="Ask (Ctrl+Space)" aria-label="Open the assistant"><Sparkles size={18} />{#if st.approvals.length}<i></i>{/if}</button>{/if}
+  {#if st.floating && st.view !== 'ai'}<div class="float glass over" transition:pop={{ y: 30, from: 0.7, ms: 360 }} use:lens={{ depth: 30 }}><Chat compact /></div>{/if}
+  {#if !st.floating && st.space && !st.bare}<button class="fab glass pill" transition:pop={{ y: 0, from: 0.5 }} style:right={`${R + 6}px`} style:bottom={`${B + 6}px`} use:lens={{ bezel: 18 }} onclick={() => (st.floating = true)} title="Ask (Ctrl+Space)" aria-label="Open the assistant"><Sparkles size={18} />{#if st.approvals.length}<i></i>{/if}</button>{/if}
   {#if st.palette}<Palette />{/if}
-  {#if st.dropping}<div class="drop"><div class="glass"><FileUp size={34} strokeWidth={1.4} /><b>Drop to import</b><span class="dim">You choose what happens to the files next</span></div></div>{/if}
+  {#if st.dropping}<div class="drop" transition:shade><div class="glass over" transition:pop><FileUp size={34} strokeWidth={1.4} /><b>Drop to import</b><span class="dim">You choose what happens to the files next</span></div></div>{/if}
 {/if}
 <Dialogs />
 
@@ -129,21 +141,26 @@
   .none { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; pointer-events: none } .none b { font-size: 1.35em; font-weight: 600; letter-spacing: -.02em } .none button { margin-top: 10px; pointer-events: auto }
   .sky, .names { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none }
   .names { pointer-events: none; transition: opacity .3s } .names.away { opacity: 0 }
-  .veil { position: fixed; inset: 0; background: rgba(6,7,10,.46); opacity: 0; pointer-events: none; transition: opacity var(--t) var(--ease) } .veil.on { opacity: 1 }
+  /* Three soft lights behind the pages. They glide to another place with every page and then rest, so the glass costs nothing while you read. */
+  .aura { position: fixed; inset: 0; overflow: hidden; background: rgba(5,6,10,.38); opacity: 0; pointer-events: none; transition: opacity .6s var(--ease), background .6s } .aura.on { opacity: 1 } .aura.soft { background: none; opacity: .5 }
+  .aura i { position: absolute; width: 74vmax; height: 74vmax; left: -37vmax; top: -37vmax; border-radius: 50%; background: radial-gradient(in oklab closest-side, var(--c), color-mix(in srgb, var(--c) 38%, transparent) 42%, transparent); transform: translate(var(--x), var(--y)); transition: transform 1.3s var(--ease) }
+  .aura i:nth-child(1) { --c: color-mix(in srgb, var(--a1) 46%, transparent); --x: 16vw; --y: 4vh } .aura i:nth-child(2) { --c: color-mix(in srgb, var(--a2) 40%, transparent); --x: 92vw; --y: 96vh } .aura i:nth-child(3) { --c: color-mix(in srgb, var(--a3) 30%, transparent); --x: 84vw; --y: -8vh }
+  .aura:is([data-at='library'], [data-at='ai']) i:nth-child(1) { --x: 4vw; --y: 70vh } .aura:is([data-at='library'], [data-at='ai']) i:nth-child(2) { --x: 66vw; --y: 4vh } .aura:is([data-at='library'], [data-at='ai']) i:nth-child(3) { --x: 98vw; --y: 92vh }
+  .aura:is([data-at='settings'], [data-at='insights']) i:nth-child(1) { --x: 96vw; --y: 10vh } .aura:is([data-at='settings'], [data-at='insights']) i:nth-child(2) { --x: 20vw; --y: 100vh } .aura:is([data-at='settings'], [data-at='insights']) i:nth-child(3) { --x: 6vw; --y: -4vh }
   .grip { position: fixed; top: 0; left: 0; right: 0; height: 12px; z-index: 30 }
-  .left, .right { position: fixed; top: 10px; bottom: 10px; left: 10px; z-index: 20; transition: transform var(--t) var(--ease), opacity .3s, width var(--t) var(--ease) }
+  .left, .right { position: fixed; top: 10px; bottom: 10px; left: 10px; z-index: 20; transition: transform var(--t) var(--ease), visibility var(--t), width var(--t) var(--ease) }
   .fold { position: fixed; top: calc(50% - 32px); z-index: 21; width: 14px; height: 64px; display: grid; place-items: center; color: var(--ink3); border-radius: 0 10px 10px 0; transition: left var(--t) var(--ease), width .25s var(--ease), background .2s, color .2s, opacity .3s } .fold:is(:hover, :focus-visible) { width: 20px; color: #fff; background: rgba(255,255,255,.13) } .fold :global(svg) { transition: rotate var(--t) var(--ease) } .fold.shut { width: 18px; background: rgba(255,255,255,.08) } .fold.shut :global(svg) { rotate: 180deg } .fold.bare:not(:hover, :focus-visible) { opacity: 0 }
-  .left.shut { transform: translateX(calc(-100% - 20px)); opacity: 0 } .right { left: auto; right: 10px; z-index: 18 } .right.shut { transform: translateX(calc(100% + 20px)); opacity: 0 }
+  .left.shut { transform: translateX(calc(-100% - 40px)); visibility: hidden } .right { left: auto; right: 10px; z-index: 18 } .right.shut { transform: translateX(calc(100% + 40px)); visibility: hidden }
   .top { position: fixed; top: 10px; z-index: 16; display: flex; justify-content: center; pointer-events: none; transition: transform var(--t) var(--ease), opacity .3s, left var(--t) var(--ease), right var(--t) var(--ease) } .top.shut { transform: translateY(-70px); opacity: 0 } .top.shut :global(*) { pointer-events: none }
   .key { position: fixed; z-index: 14; transition: left var(--t) var(--ease), bottom var(--t) var(--ease) }
   .stage { position: fixed; top: 10px; z-index: 15; pointer-events: none; transition: left var(--t) var(--ease), right var(--t) var(--ease), bottom var(--t) var(--ease) }
-  .page { position: absolute; inset: 0; display: flex; opacity: 0; visibility: hidden; transform: scale(.985); transition: opacity .22s, transform var(--t) var(--ease), visibility 0s .22s } .page.here { opacity: 1; visibility: visible; transform: none; transition: opacity .3s, transform var(--t) var(--ease), visibility 0s } .on .page.here { pointer-events: auto }
+  /* A page out of sight keeps its place but is not laid out again. */
+  .page { position: absolute; inset: 0; display: flex; opacity: 0; visibility: hidden; content-visibility: hidden; transform: translateY(14px) scale(.985); transition: opacity .16s, transform 0s .16s, visibility 0s .16s, content-visibility .16s allow-discrete } .page.here { opacity: 1; visibility: visible; content-visibility: visible; transform: none; transition: opacity .28s, transform .62s var(--spring), visibility 0s } .on .page.here { pointer-events: auto }
   .bottom { position: fixed; bottom: 10px; z-index: 17; transition: transform var(--t) var(--ease), opacity .3s, left var(--t) var(--ease), right var(--t) var(--ease), height var(--t) var(--ease) } .bottom.shut { transform: translateY(calc(100% + 20px)); opacity: 0; pointer-events: none }
   :global([data-sizing]) :is(.left, .right, .bottom, .fold, .stage, .top, .key) { transition: none }
   .load { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; color: var(--ink2) }
   .fail { position: fixed; left: 50%; top: 50%; translate: -50% -50%; padding: 28px 32px; max-width: 520px; display: grid; gap: 10px }
-  .float { position: fixed; right: 18px; bottom: 18px; width: min(440px, calc(100vw - 40px)); height: min(640px, calc(100vh - 90px)); z-index: 40; overflow: hidden; display: flex; animation: rise .4s var(--ease) }
-  .fab { position: fixed; width: 48px; height: 48px; display: grid; place-items: center; z-index: 13; transition: transform .25s var(--ease), right var(--t) var(--ease), bottom var(--t) var(--ease) } .fab:hover { transform: scale(1.06) } .fab i { position: absolute; top: 3px; right: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--warn) }
+  .float { position: fixed; right: 18px; bottom: 18px; width: min(440px, calc(100vw - 40px)); height: min(640px, calc(100vh - 90px)); z-index: 40; overflow: hidden; display: flex; transform-origin: calc(100% - 30px) calc(100% - 30px); }
+  .fab { position: fixed; width: 48px; height: 48px; display: grid; place-items: center; z-index: 13; transition: transform .45s var(--spring), right var(--t) var(--ease), bottom var(--t) var(--ease) } .fab:hover { transform: scale(1.07) } .fab:active { transform: scale(.92) } .fab i { position: absolute; top: 3px; right: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--warn) }
   .drop { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgba(6,8,14,.55) } .drop div { display: grid; justify-items: center; gap: 8px; padding: 40px 60px; font-size: 15px }
-  @keyframes rise { from { opacity: 0; transform: translateY(16px) scale(.97) } }
 </style>

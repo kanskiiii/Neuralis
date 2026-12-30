@@ -6,20 +6,53 @@
 
 <p align="center"><a href="https://kanskiiii.github.io/Neuralis/">Website</a> | <a href="https://github.com/kanskiiii/Neuralis/releases">All versions</a> | <a href="CHANGELOG.md">What changed</a></p>
 
+## Every light is one of your files
+
+![The same shape made of 100, 1,200 and 30,000 files](docs/img/readme-fill.webp)
+
+Nothing is added to make it look full. Every point is a note, a picture, a document or a folder, and every line is a real connection. A shape always has its full size: a hundred files draw a loose outline, a few thousand close the surface, and only then the inside fills up.
+
 ## Same notes, 55 shapes
 
-![Twelve of the styles: Black Hole, Radiant, Jellyfish, Planet, Heart, Multiverse, Hypercube, Portal, Butterfly, Blocks, Bloom and Galaxy](docs/img/readme-styles.webp)
+![Twelve of the styles: Wormhole, Black Hole, Radiant, Jellyfish, Planet, Heart, Multiverse, Hypercube, Portal, Butterfly, Bloom and Galaxy](docs/img/readme-styles.webp)
+
+In 3D or flat, in 15 colour themes, with sliders for the shape. Every style means something. In the Wormhole your newest files lie on the upper rim and your oldest on the lower one. In the Black Hole the newest circle closest to the edge. Files with the same subject stay together.
+
+### Charts you can walk around in
+
+![Calendar, Weave, Sunburst, Scientific, Time Spiral and Blocks](docs/img/readme-charts.webp)
+
+| Chart | What you see |
+| --- | --- |
+| Calendar | Every day is a square, and every file lies on the day it last changed. In 3D busy days are towers |
+| Weave | All files in one line, every connection an arch above it |
+| Sunburst | Rings are your folders, every ray outside is a document |
+| Scientific | A plot: last change across, number of connections up, one row per subject |
+| Time Spiral | One turn per month, each day as high as it was busy |
+| Blocks | Folders as blocks, as large as what they hold |
+
+### Nineteen backgrounds
+
+![Eight of the backgrounds: Pillars of Dust, Milky Way, Planet Edge, Threads of Matter, Andromeda, Eclipse, Veil and Ion Storm](docs/img/readme-backgrounds.webp)
 
 ## What it does
 
-- **Shows your files as a brain.** Every point is a file and every line is a real connection. There are 55 styles, 15 colour themes and sliders for the shape, in 3D or flat.
-- **Finds anything as you type**, also inside PDFs and documents. Typing mistakes are forgiven.
-- **Lets you write**: a Markdown editor with links between notes, templates and a note for each day. An Obsidian vault opens as it is.
-- **Explains connections.** Choose two notes and press "How are they connected?".
-- **Works with your own AI**: Claude, OpenAI, Codex, Ollama or any service that speaks the OpenAI format.
-- **Updates itself** with one click, and speaks English, Polish and Russian.
-
 ![The dashboard](docs/img/dashboard.webp)
+
+**Find**
+- Search as you type through names, notes, PDFs and documents. Typing mistakes are forgiven.
+- Press Enter, and the brain flies to the file.
+- Choose two notes and press "How are they connected?" to light up the way between them.
+
+**Write**
+- A Markdown editor with links between notes, a finished view beside it, templates and a note for each day.
+- An Obsidian vault opens as it is. Everything stays an ordinary file.
+- Nothing gets lost: up to 60 earlier versions of every note, deleted files go to the recycle bin, a checked backup every day, and a warning instead of an overwrite when another program changed the same file.
+
+**Understand**
+- Subjects are found by themselves and get their own colour.
+- The timeline shows your notes as they were on any day.
+- Insights lists notes with similar text that are not linked yet, duplicates and links that lead nowhere.
 
 | Search | Editor |
 | --- | --- |
@@ -27,7 +60,26 @@
 | **Timeline** | **Insights** |
 | ![Timeline](docs/img/timeline-close.webp) | ![Insights](docs/img/insights-close.webp) |
 
+**Ask your own AI**
+
+<img src="docs/img/ai-close.webp" width="440" align="right" alt="The assistant with the model Opus 5.5 and the effort Extra high chosen">
+
+- Claude, OpenAI, Codex, Ollama or any service that speaks the OpenAI format.
+- Choose the exact model, such as Opus 5.6 or Opus 5.5, how much effort it puts in, and the fast mode where a model has one.
+- Under every answer you see which model gave it and with which effort.
+- No AI can read your notes until you allow it for that one.
+- A workspace for coding sessions with Claude Code or Codex, with files, changes and a terminal.
+
+<br clear="right">
+
+**Make it yours**
+
 ![Appearance: themes, styles and sliders](docs/img/appearance.webp)
+
+- An interface of clear glass that takes on the colours of your theme.
+- 39 ready-made looks, or your own, which you can save.
+- English, Polish and Russian.
+- Updates with one click. [What changed in each version](CHANGELOG.md).
 
 ## Install
 
@@ -81,7 +133,7 @@ Needs Rust, Node 22 and the Visual Studio C++ build tools.
 ### Release a new version
 
 1. Change `version` in `Cargo.toml` and add a part with that number to `CHANGELOG.md`.
-2. Commit, then push a tag with the same number: `git tag v1.2.0` and `git push origin main v1.2.0`.
+2. Commit, then push a tag with the same number: `git tag v1.3.0` and `git push origin main v1.3.0`.
 
 GitHub then tests, builds, signs and publishes it, and installed apps offer the update. Signing needs the repository secret `TAURI_SIGNING_PRIVATE_KEY`.
 

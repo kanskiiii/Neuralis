@@ -5,6 +5,6 @@
 <style>
   .s { display: flex; align-items: center; gap: 10px; min-width: 190px } span { width: 44px; text-align: right; color: var(--ink2); font-size: .92em }
   input { appearance: none; flex: 1; height: 22px; background: none; min-width: 80px }
-  input::-webkit-slider-runnable-track { height: 6px; border-radius: 9px; background: linear-gradient(90deg, #eaf2ff var(--p), rgba(160,190,235,.2) var(--p)) }
-  input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgba(0,0,0,.5); transition: transform .2s } input:active::-webkit-slider-thumb { transform: scale(1.15) }
+  input::-webkit-slider-runnable-track { height: 6px; border-radius: 9px; box-shadow: inset 0 1px 2px rgba(0,0,0,.35); background: linear-gradient(90deg, #fff var(--p), rgba(255,255,255,.17) var(--p)) }
+  input::-webkit-slider-thumb { appearance: none; width: 25px; height: 17px; margin-top: -5.5px; border-radius: 99px; background: linear-gradient(180deg, #fff, #e3e8ef); box-shadow: 0 2px 7px rgba(0,0,0,.5), inset 0 1px 0 #fff; transition: transform .4s var(--spring), background .2s } input:hover::-webkit-slider-thumb { transform: scale(1.08) } input:active::-webkit-slider-thumb { transform: scale(1.28); background: rgba(255,255,255,.62) }
 </style>

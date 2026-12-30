@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kindColor } from '../lib/looks.svelte'
   import { say } from '../lib/i18n'
   import { FolderPlus, FilePlus2, Globe, RefreshCw, LoaderCircle, X, FolderOpen, Link2, Copy, FolderInput, Unplug, FileUp } from '@lucide/svelte'
   import { pick, desktop } from '../lib/api'
@@ -40,7 +41,7 @@
   {:else if p}
     <div class="row hd"><b class="cut grow">{paths.map(base).join(', ')}</b><button class="ib sm" aria-label="Cancel" onclick={() => { p = null; paths = [] }}><X size={15} /></button></div>
     <p class="dim">{num(p.files)} files, {size(p.size)}{p.obsidian ? '. This is an Obsidian vault: its links, tags and frontmatter are understood.' : ''}</p>
-    <div class="kinds">{#each Object.entries(p.kinds) as [k, n]}<span class="tag"><span class="dot" style:--c={st.s.graph.kindColors[k]}></span>{KIND_LABEL[k]} <b class="num">{num(n as number)}</b></span>{/each}</div>
+    <div class="kinds">{#each Object.entries(p.kinds) as [k, n]}<span class="tag"><span class="dot" style:--c={kindColor(st.s.graph, k)}></span>{KIND_LABEL[k]} <b class="num">{num(n as number)}</b></span>{/each}</div>
     <div class="modes">{#each MODES as [k, I, n, d]}<button class:on={mode === k} disabled={k === 'index' && !p.folders && !p.already} onclick={() => (mode = k)}><I size={19} strokeWidth={1.7} /><b>{n}</b><span class="faint">{d}</span></button>{/each}</div>
     {#if mode === 'index'}<div class="row opt"><span class="grow">Watch these folders for changes</span><Toggle on={watch} label="Watch for changes" set={(v) => (watch = v)} /></div>
     {:else}<div class="row opt"><span class="grow">Skip files the vault already has{#if p.duplicates}<span class="faint">{' '}({num(p.duplicates)} found)</span>{/if}</span><Toggle on={dup} label="Skip duplicates" set={(v) => (dup = v)} /></div>
@@ -60,7 +61,7 @@
 </div></div></div>
 <style>
   .im { flex: 1; display: flex; min-width: 0 } .in { max-width: 760px; margin: 0 auto; padding: 26px 26px 50px; display: grid; gap: 14px } h2 { font-size: 1.6em; font-weight: 640; letter-spacing: -.02em } h3 { font-size: 1.08em; font-weight: 600 }
-  .drop { display: grid; justify-items: center; gap: 9px; padding: 44px 20px; border-radius: 20px; background: rgba(4,7,14,.30); box-shadow: inset 0 0 0 1.5px var(--line2); text-align: center } .drop b { font-size: 1.1em; font-weight: 580 } .drop .row { padding-top: 8px } .spin { display: grid; animation: s 1s linear infinite } @keyframes s { to { transform: rotate(360deg) } }
+  .drop { display: grid; justify-items: center; gap: 9px; padding: 44px 20px; border-radius: 20px; background: var(--well); box-shadow: inset 0 0 0 1.5px var(--line2); text-align: center } .drop b { font-size: 1.1em; font-weight: 580 } .drop .row { padding-top: 8px } .spin { display: grid; animation: s 1s linear infinite } @keyframes s { to { transform: rotate(360deg) } }
   .hd b { font-size: 1.15em } .kinds { display: flex; flex-wrap: wrap; gap: 5px } .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px } .modes button { display: grid; gap: 5px; padding: 14px; border-radius: 14px; background: var(--fill); align-content: start; transition: .2s } .modes button:hover { background: var(--fill2) } .modes .on { background: color-mix(in srgb, var(--accent) 17%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent) } .modes button:disabled { opacity: .35 } .modes .faint { font-size: .92em; line-height: 1.4 }
   .opt { min-height: 36px } .files { max-height: 210px; padding: 8px 4px; font-size: .93em; display: grid; gap: 4px } details summary { color: var(--ink2); cursor: default } .end { justify-content: flex-end } .big { height: 38px; padding: 0 20px; border-radius: 12px } .done { display: grid; gap: 4px; padding: 14px 16px; border-radius: 14px; background: rgba(111,220,160,.10); justify-items: start } .web { color: var(--ink3) } .sect { padding-top: 12px }
   .root { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 12px; background: var(--fill); min-width: 0 } .root b { font-weight: 560 } .root .num { white-space: nowrap }

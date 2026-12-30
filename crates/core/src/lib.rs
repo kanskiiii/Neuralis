@@ -80,7 +80,6 @@ impl App {
         if live {
             let tx = index::watch(&app);
             let _ = tx.send(index::Job::Roots);
-            let _ = tx.send(index::Job::Rescan);
             *app.watcher.lock() = Some(tx);
             backup::schedule(&app);
             ai::mcp_client::connect_enabled(&app);

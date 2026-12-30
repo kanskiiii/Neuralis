@@ -154,21 +154,20 @@ export async function arrange(name?: string, flat = st.flat, quick = false) {
   else {
     const x = await run('graph.layout', { style, flat, folds: FOLDS.includes(style.split(':').pop()!) ? (lookNow().form?.folds ?? 1) : 1 })
     if (!x || styleNow() !== style || st.flat !== flat) return
-    r = { ids: x.ids, pos: floats(x.pos), specks: floats(x.specks), cord: new Float32Array(x.cord) }
+    r = { ids: x.ids, pos: floats(x.pos), lines: floats(x.lines), cord: new Float32Array(x.cord) }
   }
   raw = { ...r, style, flat }
-  const { pos, specks, cord } = formed(raw)
+  const { pos, lines, cord } = formed(raw)
   u.configure($state.snapshot(st.s))
-  u.arrange(r.ids, pos, style.split(':')[0], flat, quick, specks, cord)
+  u.arrange(r.ids, pos, style.split(':')[0], flat, quick, lines, cord)
   focus()
 }
-interface Places { ids: number[]; pos: Float32Array; specks?: Float32Array; cord?: Float32Array }
+interface Places { ids: number[]; pos: Float32Array; lines?: Float32Array; cord?: Float32Array }
 /** The last arrangement as it came, before it was bent into shape. */
 let raw: (Places & { style: string; flat: boolean }) | undefined
 function formed(o: NonNullable<typeof raw>) {
-  const r = { ids: o.ids, pos: o.pos.slice(), specks: o.specks?.slice(), cord: o.cord?.slice() }, { form, spread = 1 } = lookNow(), saved = st.s.ui.layouts?.[`${o.style}-${o.flat ? 2 : 3}`], pos = r.pos
-  if (o.style !== 'plot') { reshape(pos, 3, form, spread, o.flat); if (r.specks) reshape(r.specks, 4, form, spread, o.flat); if (r.cord) reshape(r.cord, 3, { ...form, mirror: 1, scatter: 0, steps: 0 }, spread, o.flat) } // a chart that is bent would show wrong values
-  if (r.specks) for (let i = 0; i < r.specks.length; i += 4) for (let k = 0; k < 3; k++) r.specks[i + k] -= pos[r.specks[i + 3] * 3 + k] // relative to their document, so they follow it
+  const r = { ids: o.ids, pos: o.pos.slice(), lines: o.lines?.slice(), cord: o.cord?.slice() }, { form, spread = 1 } = lookNow(), saved = st.s.ui.layouts?.[`${o.style}-${o.flat ? 2 : 3}`], pos = r.pos
+  if (o.style !== 'plot') { reshape(pos, 3, form, spread, o.flat); if (r.lines) reshape(r.lines, 4, form, spread, o.flat); if (r.cord) reshape(r.cord, 3, { ...form, mirror: 1, scatter: 0, steps: 0 }, spread, o.flat) } // a chart that is bent would show wrong values
   if (saved) {
     const at = new Map<number, number>(r.ids.map((id: number, i: number) => [id, i]))
     for (const [id, x, y, z] of saved) { const i = at.get(id); if (i !== undefined) pos.set([x, y, z], i * 3) }
@@ -184,8 +183,8 @@ export function setForm(form: Partial<Form>, spread?: number) {
   cancelAnimationFrame(frame)
   frame = requestAnimationFrame(() => {
     if (raw?.style !== styleNow() || raw.flat !== st.flat) return
-    const { ids, pos, specks, cord } = formed(raw)
-    engine.u?.reshape(ids, pos, specks, cord)
+    const { ids, pos, lines, cord } = formed(raw)
+    engine.u?.reshape(ids, pos, lines, cord)
   })
 }
 const any = <T,>(l: T[]) => l[Math.floor(Math.random() * l.length)]

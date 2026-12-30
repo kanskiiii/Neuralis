@@ -89,10 +89,9 @@ pub fn call(app: &Arc<App>, cmd: &str, a: &Value) -> Res<Value> {
             let p = layout_cached(app, &g, st, flat, folds);
             let b: Vec<u8> = p.iter().flat_map(|x| x.to_le_bytes()).collect();
             let e = |b: Vec<u8>| base64::engine::general_purpose::STANDARD.encode(b);
-            // Four numbers per speck: where it is and which document it belongs to.
-            let at: Vec<[f32; 3]> = p.as_chunks::<3>().0.to_vec();
-            let fine: Vec<u8> = layout::specks(&g, st, flat, folds, &at).iter().flat_map(|(q, i)| [q[0], q[1], q[2], *i as f32]).flat_map(|x| x.to_le_bytes()).collect();
-            json!({ "v": g.version, "ids": ids, "pos": e(b), "specks": e(fine), "cord": layout::cord(&g, st, flat).concat() })
+            // Four numbers per end of a line: where it is, and the file it takes its colour from with how far it has faded.
+            let lines: Vec<u8> = layout::guides(&g, st, flat, folds).iter().flat_map(|(q, i)| [q[0], q[1], q[2], *i]).flat_map(|x| x.to_le_bytes()).collect();
+            json!({ "v": g.version, "ids": ids, "pos": e(b), "lines": e(lines), "cord": layout::cord(&g, st, flat).concat() })
         }
         "graph.recluster" => {
             graph::refresh(app, Some(true), "user")?;

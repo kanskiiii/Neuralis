@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pop } from '../lib/move'
   import { graph, newNote, open, reveal, run, select, st, arrange, toggleCluster, ask } from '../lib/state.svelte'
   let { id, x, y, close }: { id: number; x: number; y: number; on?: boolean; close: () => void } = $props()
   const n = $derived(graph.get(id))
@@ -6,7 +7,7 @@
   const go = (f: () => unknown) => () => { close(); f() }
 </script>
 <svelte:window onpointerdown={(e) => !(e.target as HTMLElement).closest('.ctx') && close()} />
-<div class="glass ctx" style:left={`${Math.min(x, innerWidth - 230)}px`} style:top={`${Math.min(y, innerHeight - 300)}px`}>
+<div class="glass over ctx" transition:pop|global={{ y: -6, ms: 220 }} style:left={`${Math.min(x, innerWidth - 230)}px`} style:top={`${Math.min(y, innerHeight - 300)}px`}>
   {#if n}
     <div class="cap cut t">{n.name}</div>
     {#if id > 0}<button class="item" onclick={go(() => open(id))}>Open</button>{/if}
@@ -25,4 +26,4 @@
     {#if st.collapsed.length}<button class="item" onclick={go(() => { st.collapsed = []; void arrange() })}>Expand all subjects</button>{/if}
   {/if}
 </div>
-<style>.ctx { position: fixed; z-index: 60; width: 220px; padding: 6px; border-radius: 14px; background: rgba(16,21,33,.84); animation: a .16s var(--ease) } @keyframes a { from { opacity: 0; transform: scale(.96) } } .t { padding: 5px 10px 6px } .item { min-height: 30px }</style>
+<style>.ctx { position: fixed; z-index: 60; width: 220px; padding: 6px; border-radius: 14px; transform-origin: 20px 0 } .t { padding: 5px 10px 6px } .item { min-height: 30px }</style>

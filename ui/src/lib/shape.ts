@@ -9,14 +9,15 @@ export const CONTROLS: [keyof Form, string, number, number, number, boolean?][] 
 /** The arrangements that have a number of turns or folds to change. */
 export const FOLDS = ['helix', 'torus', 'knot', 'mobius', 'shell', 'hourglass', 'ripple', 'jelly', 'tornado', 'urchin', 'spiral']
 const rnd = (i: number, k: number) => { const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x) }
-/** Changes the places in `a` directly. `step` is how many numbers belong to one point. */
+/** Changes the places in `a` directly. `step` is how many numbers belong to one point: three for files, four for lines. */
 export function reshape(a: Float32Array, step: 3 | 4, own: Partial<Form> | undefined, spread: number, flat: boolean) {
   const f = { ...FORM, ...own }, side = flat ? 1 : 2, up = flat ? 2 : 1, TAU = Math.PI * 2
   if (spread === 1 && (Object.keys(FORM) as (keyof Form)[]).every((k) => k === 'folds' || f[k] === FORM[k])) return
   const tall = 2 ** (f.stretch * 1.3), n = Math.round(f.mirror), q = f.steps * 0.2, bend = f.bend * 0.8
   const p = [0, 0, 0]
   const turn = (by: number) => { const x = p[0], z = p[side], c = Math.cos(by), s = Math.sin(by); p[0] = x * c - z * s; p[side] = x * s + z * c }
-  for (let i = 0, j = 0; i < a.length; i += step, j++) {
+  for (let i = 0; i < a.length; i += step) {
+    const j = step === 4 ? Math.floor(a[i + 3] + 0.01) : i / 3 // the lines of a file go where it goes
     p[0] = a[i]; p[1] = a[i + 1]; p[2] = a[i + 2]
     if (f.pinch && !flat) { const k = Math.max(0.06, 1 - f.pinch * (1 - Math.min(1.5, Math.abs(p[1])) * 1.1)); p[0] *= k; p[2] *= k }
     const l = Math.hypot(p[0], p[1], p[2]) || 1e-4

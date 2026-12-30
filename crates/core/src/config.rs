@@ -194,7 +194,7 @@ pub fn default_settings() -> Value {
         "import": { "mode": "index", "skipDuplicates": true, "watch": true },
         "indexing": { "ignore": [".git", "node_modules", "target", ".obsidian", ".trash", "__pycache__", ".venv", ".idea", ".vs", "$RECYCLE.BIN", "System Volume Information"], "maxTextMb": 8, "similarity": 0.2, "neighbors": 4 },
         "ai": {
-            "defaultProvider": "claude-code", "defaultModel": "", "taskModels": {}, "confirmWrites": true, "confirmCommands": true, "maxSteps": 24, "contextFiles": 6, "contextChars": 24000, "rag": true,
+            "defaultProvider": "claude-code", "defaultModel": "", "defaultEffort": "", "taskModels": {}, "confirmWrites": true, "confirmCommands": true, "maxSteps": 24, "contextFiles": 6, "contextChars": 24000, "rag": true,
             "providers": {
                 "claude-code": { "enabled": true, "command": "claude", "timeout": 600 },
                 "anthropic": { "enabled": true, "base": "https://api.anthropic.com", "model": "", "maxTokens": 8192, "timeout": 300 },

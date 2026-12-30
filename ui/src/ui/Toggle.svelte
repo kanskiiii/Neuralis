@@ -3,7 +3,7 @@
 </script>
 <button class:on role="switch" aria-checked={on} aria-label={label} onclick={() => set(!on)}><i></i></button>
 <style>
-  button { width: 38px; height: 22px; border-radius: 99px; background: rgba(150,175,215,.22); position: relative; transition: background .25s; flex: none; box-shadow: inset 0 1px 3px rgba(0,0,0,.3) }
-  i { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); transition: transform .3s var(--ease), width .2s }
-  .on { background: var(--accent) } .on i { transform: translateX(16px) } button:active i { width: 21px } .on:active i { transform: translateX(13px) }
+  button { width: 44px; height: 24px; border-radius: 99px; background: rgba(0,0,0,.3); position: relative; transition: background .3s; flex: none; box-shadow: var(--sunk) }
+  i { position: absolute; top: 3px; left: 3px; width: 24px; height: 18px; border-radius: 99px; background: linear-gradient(180deg, #fff, #dfe4ec); box-shadow: 0 1px 5px rgba(0,0,0,.45), inset 0 1px 0 #fff; transition: transform .5s var(--spring), scale .3s var(--ease) }
+  .on { background: color-mix(in srgb, var(--accent) 76%, #3a4150) } .on i { transform: translateX(14px) } button:active i { scale: 1.14 1.08 }
 </style>

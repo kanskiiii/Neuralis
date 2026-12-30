@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { pop, shade } from '../lib/move'
+  import { flip } from 'svelte/animate'
   import { CircleAlert, CircleCheck, X } from '@lucide/svelte'
   import { rpc } from '../lib/api'
   import { graph, run, st, toast, open, ask, startChat } from '../lib/state.svelte'
@@ -50,8 +52,8 @@
 </script>
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape' && st.dialog) { e.preventDefault(); close() } }} />
 {#if d}
-  <div class="back" role="presentation" onpointerdown={(e) => e.target === e.currentTarget && close()}>
-    <div class="glass dlg {d.kind}" role="dialog" aria-modal="true" aria-label={d.title ?? d.kind}>
+  <div class="back" role="presentation" transition:shade onpointerdown={(e) => e.target === e.currentTarget && close()}>
+    <div class="glass over dlg {d.kind}" transition:pop={{ y: 16 }} role="dialog" aria-modal="true" aria-label={d.title ?? d.kind}>
       {#if d.kind === 'confirm'}
         <h3>{d.title}</h3><p class="dim" style="white-space: pre-line; max-height: 46vh; overflow: auto">{d.text}</p>
         <div class="end"><button class="btn quiet" onclick={close}>Cancel</button><button class="btn {d.danger ? 'bad' : 'go'}" use:auto onclick={() => ok(true)}>{d.yes}</button></div>
@@ -84,12 +86,12 @@
     </div>
   </div>
 {/if}
-<div class="toasts" aria-live="polite">{#each st.toasts as t (t.id)}<div class="glass t {t.kind}">{#if t.kind === 'error'}<CircleAlert size={16} />{:else if t.kind === 'ok'}<CircleCheck size={16} />{/if}<span class="sel">{t.text}</span>{#if t.act}<button class="btn sm" onclick={() => { t.act!.run(); st.toasts = st.toasts.filter((x) => x.id !== t.id) }}>{t.act.label}</button>{/if}<button class="ib sm" aria-label="Dismiss" onclick={() => (st.toasts = st.toasts.filter((x) => x.id !== t.id))}><X size={13} /></button></div>{/each}</div>
+<div class="toasts" aria-live="polite">{#each st.toasts as t (t.id)}<div class="glass over t {t.kind}" transition:pop={{ y: 26, ms: 340 }} animate:flip={{ duration: 260 }}>{#if t.kind === 'error'}<CircleAlert size={16} />{:else if t.kind === 'ok'}<CircleCheck size={16} />{/if}<span class="sel">{t.text}</span>{#if t.act}<button class="btn sm" onclick={() => { t.act!.run(); st.toasts = st.toasts.filter((x) => x.id !== t.id) }}>{t.act.label}</button>{/if}<button class="ib sm" aria-label="Dismiss" onclick={() => (st.toasts = st.toasts.filter((x) => x.id !== t.id))}><X size={13} /></button></div>{/each}</div>
 <style>
-  .back { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(4,6,12,.42); animation: f .18s; padding: 20px } @keyframes f { from { opacity: 0 } }
-  .dlg { width: min(430px, 100%); max-height: 90vh; overflow: auto; padding: 20px 22px; display: grid; gap: 12px; background: rgba(17,22,35,.88); border-radius: 22px; animation: p .3s var(--ease) } @keyframes p { from { opacity: 0; transform: scale(.95) translateY(8px) } } .dlg.group { width: min(500px, 100%) } .dlg.version { width: min(880px, 100%) }
-  h3 { font-size: 1.2em; font-weight: 620 } form { display: grid; gap: 14px } label.col { gap: 5px } .end { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px } .df { max-height: 60vh; border-radius: 12px; background: rgba(3,6,13,.45) }
-  .sw { display: flex; gap: 7px; flex-wrap: wrap } .sw button { width: 20px; height: 20px; border-radius: 50% } .sw .on { box-shadow: 0 0 0 2px #151a28, 0 0 0 4px #fff } .ics { display: flex; flex-wrap: wrap; gap: 2px } .rules { display: flex; flex-wrap: wrap; gap: 5px } .rules .tag { max-width: 220px } .rules button { display: grid }
+  .back { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(4,6,12,.42); padding: 20px }
+  .dlg { width: min(430px, 100%); max-height: 90vh; overflow: auto; padding: 20px 22px; display: grid; gap: 12px; border-radius: 22px; } .dlg.group { width: min(500px, 100%) } .dlg.version { width: min(880px, 100%) }
+  h3 { font-size: 1.2em; font-weight: 620 } form { display: grid; gap: 14px } label.col { gap: 5px } .end { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px } .df { max-height: 60vh; border-radius: 12px; background: var(--well) }
+  .sw { display: flex; gap: 7px; flex-wrap: wrap } .sw button { width: 20px; height: 20px; border-radius: 50% } .sw .on { box-shadow: 0 0 0 2px #1b1f29, 0 0 0 4px #fff } .ics { display: flex; flex-wrap: wrap; gap: 2px } .rules { display: flex; flex-wrap: wrap; gap: 5px } .rules .tag { max-width: 220px } .rules button { display: grid }
   input[type=color] { width: 32px; height: 32px } input[type=color]::-webkit-color-swatch-wrapper { padding: 0 } input[type=color]::-webkit-color-swatch { border: 0; border-radius: 9px }
-  .toasts { position: fixed; bottom: 20px; left: 50%; translate: -50% 0; z-index: 95; display: grid; gap: 8px; justify-items: center } .t { display: flex; align-items: center; gap: 10px; padding: 9px 9px 9px 15px; border-radius: 14px; max-width: 560px; background: rgba(20,26,40,.86); animation: p .3s var(--ease) } .t.error { color: #ffc2c2 } .t.ok :global(svg:first-child) { color: var(--good) }
+  .toasts { position: fixed; bottom: 20px; left: 50%; translate: -50% 0; z-index: 95; display: grid; gap: 8px; justify-items: center } .t { display: flex; align-items: center; gap: 10px; padding: 9px 9px 9px 15px; border-radius: 14px; max-width: 560px } .t.error { color: #ffc2c2 } .t.ok :global(svg:first-child) { color: var(--good) }
 </style>

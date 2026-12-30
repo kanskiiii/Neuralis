@@ -679,6 +679,7 @@ pub fn watch(app: &Arc<App>) -> mpsc::Sender<Job> {
                         }
                     }
                     drop(w.replace(fresh)); // the old watcher stops here
+                    rescan = true; // what changed before watching began
                 }
                 Ok(Job::Rescan) => rescan = true,
                 Ok(Job::Changed(p)) => {

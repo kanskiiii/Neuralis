@@ -2,7 +2,7 @@
   import { ChevronRight, Star, Plus, Trash2, FolderInput, Layers, X } from '@lucide/svelte'
   import { KINDS, KIND_LABEL } from '../lib/graph'
   import { ask, graph, newNote, open, reveal, run, set, st, toast, closeTab } from '../lib/state.svelte'
-  import { clusterColor } from '../lib/looks.svelte'
+  import { inkColor } from '../lib/looks.svelte'
   import { KIND_ICON } from '../lib/icons'
   import { dirOf, num, size, when } from '../lib/format'
   let list: any[] = $state.raw([])
@@ -56,7 +56,7 @@
     <div class="scroll grow rows" bind:clientHeight={h} onscroll={(e) => (top = e.currentTarget.scrollTop)}>
       <div style:height={`${shown.length * ROW}px`} style="position:relative">
         {#each view as f, k (f.id)}{@const I = KIND_ICON[f.kind] ?? KIND_ICON.other}
-          <div class="r" class:on={chosen.includes(f.id)} style:top={`${(from + k) * ROW}px`}><button class="grow row main2" onclick={(e) => click(e, f, from + k)}><span style:color={clusterColor(f.cluster ?? 0)}><I size={15} /></span><span class="cut nm">{f.name}</span><span class="cut faint dr">{dirOf(f.rel)}</span>{#if f.status === 'error'}<span class="tag" style="color:var(--bad)">Partly read</span>{/if}<span class="faint num sz">{size(f.size)}</span><span class="faint wh">{when(sort === 'created' ? f.created : f.modified)}</span></button>
+          <div class="r" class:on={chosen.includes(f.id)} style:top={`${(from + k) * ROW}px`}><button class="grow row main2" onclick={(e) => click(e, f, from + k)}><span style:color={inkColor(f.cluster ?? 0)}><I size={15} /></span><span class="cut nm">{f.name}</span><span class="cut faint dr">{dirOf(f.rel)}</span>{#if f.status === 'error'}<span class="tag" style="color:var(--bad)">Partly read</span>{/if}<span class="faint num sz">{size(f.size)}</span><span class="faint wh">{when(sort === 'created' ? f.created : f.modified)}</span></button>
             <button class="ib sm st" class:fav={f.favorite} aria-label="Favorite {f.name}" onclick={() => run('node.favorite', { id: f.id, on: !f.favorite })}><Star size={14} fill={f.favorite ? 'currentColor' : 'none'} /></button><button class="btn sm quiet go2" onclick={() => reveal(f.id)}>Show</button></div>{/each}
       </div>
       {#if !shown.length}<div class="empty">{list.length ? 'Nothing matches.' : 'Your library is empty.'}{#if !list.length}<button class="btn go" onclick={() => (st.view = 'import')}>Import files</button>{/if}</div>{/if}

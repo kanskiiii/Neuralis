@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pop, shade } from '../lib/move'
   import { told } from '../lib/i18n'
   import { onMount } from 'svelte'
   import { Search, CornerDownLeft, Clock, FilePlus2, Regex, TextQuote, Sparkle } from '@lucide/svelte'
@@ -6,7 +7,7 @@
   import { ACTIONS, keyOf } from '../lib/keys'
   import { graph, newNote, open, prompt, reveal, run, st, toast, arrange, setMode, surprise, light, sections, templates, fromTemplate } from '../lib/state.svelte'
   import { KIND_ICON } from '../lib/icons'
-  import { ARRANGE, clusterColor, MODES } from '../lib/looks.svelte'
+  import { ARRANGE, inkColor, MODES } from '../lib/looks.svelte'
   import { dirOf, marked, num } from '../lib/format'
   import { lens } from '../lib/lens'
   let q = $state('')
@@ -82,8 +83,8 @@
     requestAnimationFrame(() => document.querySelector('.pal .on')?.scrollIntoView({ block: 'nearest' }))
   }
 </script>
-<div class="back" role="presentation" onpointerdown={(e) => e.target === e.currentTarget && (st.palette = '')}>
-  <div class="glass pal" use:lens={{ depth: 44, blur: 14 }} role="dialog" aria-label="Search">
+<div class="back" role="presentation" transition:shade|global onpointerdown={(e) => e.target === e.currentTarget && (st.palette = '')}>
+  <div class="glass over pal" transition:pop|global={{ y: -22 }} use:lens={{ depth: 44, blur: 14 }} role="dialog" aria-label="Search">
     <div class="in"><Search size={18} /><input bind:this={input} bind:value={q} onkeydown={key} placeholder={connecting ? 'Which document should it connect to?' : cmd ? 'What do you want to do?' : 'Search notes, files and text'} spellcheck="false" />
       {#if !cmd}<div class="md2"><button class="ib sm" class:on={mode === 'smart'} title="Smart: forgiving names and full text" aria-label="Smart search" onclick={() => (mode = 'smart')}><Sparkle size={14} /></button><button class="ib sm" class:on={mode === 'exact'} title="Exact phrase" aria-label="Exact phrase" onclick={() => (mode = 'exact')}><TextQuote size={14} /></button><button class="ib sm" class:on={mode === 'regex'} title="Regular expression" aria-label="Regular expression" onclick={() => (mode = 'regex')}><Regex size={14} /></button></div>{/if}</div>
     <div class="scroll res">
@@ -96,7 +97,7 @@
           <p class="note ops">Narrow it down with <kbd>tag:</kbd> <kbd>type:</kbd> <kbd>path:</kbd> <kbd>group:</kbd> <kbd>before:</kbd> <kbd>after:</kbd> <kbd>is:favorite</kbd> <kbd>"exact words"</kbd> <kbd>-without</kbd>. Start with <kbd>&gt;</kbd> for commands.</p>{/if}
       {:else}
         {#each also as c, k}{@const n = k - also.length}<button class="r" class:on={i === n} onpointermove={() => (i = n)} onclick={() => go(n)}><Sparkle size={15} /><span class="grow">{c.label}</span>{#if c.hint}<kbd>{c.hint}</kbd>{/if}</button>{/each}
-        {#each hits as h, k (h.id)}{@const I = KIND_ICON[h.kind] ?? KIND_ICON.other}<button class="r h" class:on={i === k} onpointermove={() => (i = k)} onclick={(e) => go(k, e)}><span style:color={clusterColor(graph.get(h.id)?.cluster ?? 0)}><I size={16} /></span><span class="col grow"><span class="row"><b class="cut">{h.name}</b><span class="faint cut">{dirOf(h.rel)}</span></span>{#if h.snippet}<span class="sn">{@html marked(h.snippet)}</span>{/if}</span></button>{/each}
+        {#each hits as h, k (h.id)}{@const I = KIND_ICON[h.kind] ?? KIND_ICON.other}<button class="r h" class:on={i === k} onpointermove={() => (i = k)} onclick={(e) => go(k, e)}><span style:color={inkColor(graph.get(h.id)?.cluster ?? 0)}><I size={16} /></span><span class="col grow"><span class="row"><b class="cut">{h.name}</b><span class="faint cut">{dirOf(h.rel)}</span></span>{#if h.snippet}<span class="sn">{@html marked(h.snippet)}</span>{/if}</span></button>{/each}
         {#if !connecting}<button class="r" class:on={i === hits.length} onpointermove={() => (i = hits.length)} onclick={() => go(hits.length)}><FilePlus2 size={15} /><span class="grow">Create the note “{q.trim()}”</span></button>{/if}
       {/if}
     </div>
@@ -104,8 +105,8 @@
   </div>
 </div>
 <style>
-  .back { position: fixed; inset: 0; z-index: 70; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; background: rgba(4,6,12,.28); animation: f .2s } @keyframes f { from { opacity: 0 } }
-  .pal { width: min(680px, calc(100vw - 40px)); border-radius: 22px; overflow: hidden; background: rgba(13,17,28,calc(var(--glass) + .16)); animation: p .32s var(--ease) } @keyframes p { from { opacity: 0; transform: translateY(-14px) scale(.97) } }
+  .back { position: fixed; inset: 0; z-index: 70; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; background: rgba(4,6,12,.28) }
+  .pal { width: min(680px, calc(100vw - 40px)); border-radius: 22px; overflow: hidden; }
   .in { display: flex; align-items: center; gap: 12px; padding: 0 12px 0 18px; height: 56px; color: var(--ink3) } .in input { flex: 1; font-size: 17px; color: #fff; height: 100% } .md2 { display: flex; gap: 2px }
   .res { max-height: 52vh; padding: 0 8px } .r { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 36px; padding: 5px 11px; border-radius: 11px; color: var(--ink2) } .r.on, .r:hover { background: var(--fill2); color: var(--ink) } .r b { font-weight: 560; color: var(--ink) } .h { padding: 8px 11px; align-items: flex-start } .h .row { min-width: 0 } .sn { font-size: .92em; color: var(--ink3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4 }
   .note { padding: 12px; color: var(--ink3); line-height: 2 } .ft { display: flex; gap: 16px; padding: 9px 18px; font-size: .9em; border-top: 1px solid var(--line); margin-top: 6px } .ft span { display: inline-flex; align-items: center; gap: 5px }

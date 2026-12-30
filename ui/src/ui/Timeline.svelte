@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kindColor } from '../lib/looks.svelte'
   import { told } from '../lib/i18n'
   import { Play, Pause, RotateCcw } from '@lucide/svelte'
   import { KIND_LABEL } from '../lib/graph'
@@ -60,12 +61,12 @@
     <div class="play"><button class="btn go rnd" onclick={play} aria-label={playing ? 'Pause' : 'Watch the brain grow'} title="Watch the brain grow">{#if playing}<Pause size={16} fill="currentColor" />{:else}<Play size={16} fill="currentColor" />{/if}</button><div class="col grow"><b class="num">{num(upto)} documents</b><span class="faint">{at >= 1 ? 'Today. Drag across the chart, or play, to see the brain at an earlier time.' : `As of ${date(now)}`}</span></div>{#if at < 1}<button class="btn sm" onclick={() => { at = 1; playing = false }}><RotateCcw size={13} />Today</button><button class="btn sm go" onclick={() => { const u = engine.u!, t = now; st.view = 'universe'; setTimeout(() => (u.until = t), 0); }}>Look around</button>{/if}</div>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="ch" bind:clientWidth={w} onpointerdown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); scrub(e) }} onpointermove={scrub}>
-      {#each bars.list as b, i}<div class="b" class:past={(i + 1) / bars.list.length > at + 0.001} title="{date(b.day * DAY)}: {num(b.n)} documents{b.ev ? `, ${num(b.ev)} recorded changes` : ''}">{#each Object.entries(b.k).sort() as [k, n]}<i style:height={`${(Math.sqrt(b.n / bars.max) * 100 * n) / b.n}%`} style:background={st.s.graph.kindColors[k]}></i>{/each}</div>{/each}
+      {#each bars.list as b, i}<div class="b" class:past={(i + 1) / bars.list.length > at + 0.001} title="{date(b.day * DAY)}: {num(b.n)} documents{b.ev ? `, ${num(b.ev)} recorded changes` : ''}">{#each Object.entries(b.k).sort() as [k, n]}<i style:height={`${(Math.sqrt(b.n / bars.max) * 100 * n) / b.n}%`} style:background={kindColor(st.s.graph, k)}></i>{/each}</div>{/each}
       <svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points={bars.line} /></svg>
       <u style:left={`${at * 100}%`}></u>
     </div>
     <div class="ax faint num"><span>{date(bars.a * DAY)}</span><span>{date(((bars.a + bars.b) / 2) * DAY)}</span><span>{date(bars.b * DAY)}</span></div>
-    <div class="lg">{#each Object.keys(KIND_LABEL).filter((k) => d?.docs.some((x: any) => x.kind === k)) as k}<span class="row faint"><span class="dot" style:--c={st.s.graph.kindColors[k]}></span>{KIND_LABEL[k]}</span>{/each}<span class="row faint"><svg width="18" height="8"><path d="M1 7 17 1" stroke="#fff" stroke-opacity=".7" /></svg>Total</span></div>
+    <div class="lg">{#each Object.keys(KIND_LABEL).filter((k) => d?.docs.some((x: any) => x.kind === k)) as k}<span class="row faint"><span class="dot" style:--c={kindColor(st.s.graph, k)}></span>{KIND_LABEL[k]}</span>{/each}<span class="row faint"><svg width="18" height="8"><path d="M1 7 17 1" stroke="#fff" stroke-opacity=".7" /></svg>Total</span></div>
   </div>
   <div class="glass sheet feed">
     <div class="row fh"><b class="grow">What happened</b><select class="field" style="width:170px" bind:value={cat} aria-label="Category">{#each CATS as [k, n]}<option value={k}>{n}</option>{/each}</select></div>
