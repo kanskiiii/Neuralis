@@ -256,6 +256,24 @@ pub fn frontmatter(t: &str) -> (Map<String, Value>, &str) {
     }
     (m, body)
 }
+/// Other names of a note, from `aliases` in its frontmatter. Links and search find it by them.
+pub fn aliases(meta: &Map<String, Value>) -> Vec<String> {
+    let mut v: Vec<String> = ["aliases", "alias"]
+        .iter()
+        .filter_map(|k| meta.get(*k))
+        .flat_map(|v| match v {
+            Value::Array(a) => a
+                .iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect(),
+            Value::String(s) => s.split(',').map(unquote).collect(),
+            _ => vec![],
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+    v.dedup();
+    v
+}
 fn unquote(s: &str) -> String {
     s.trim().trim_matches(['"', '\'']).to_string()
 }
@@ -538,9 +556,14 @@ pub fn docx_html(path: &Path) -> Res<String> {
 
 fn pdf(path: &Path) -> Res<String> {
     // The PDF library can panic on damaged files; one bad PDF must not stop the index.
-    let p = path.to_path_buf();
-    std::panic::catch_unwind(move || pdf_extract::extract_text(&p))
-        .map_err(|_| "This PDF is damaged or uses an unsupported feature".to_string())?
+    // shortcut: a PDF that takes too long is given up, but its thread runs on until it is done. Move it to a process of its own if that ever hurts.
+    let (p, (tx, rx)) = (path.to_path_buf(), std::sync::mpsc::channel());
+    std::thread::spawn(move || tx.send(pdf_extract::extract_text(&p)));
+    rx.recv_timeout(std::time::Duration::from_secs(20))
+        .map_err(|e| match e {
+            std::sync::mpsc::RecvTimeoutError::Timeout => "Reading this PDF took too long",
+            _ => "This PDF is damaged or uses an unsupported feature",
+        })?
         .ctx("Could not read text from this PDF")
 }
 
@@ -620,11 +643,13 @@ pub fn extract(path: &Path, size: u64, max: u64) -> Doc {
             }
             _ => {
                 let mut b = Vec::new();
-                std::fs::File::open(path)
-                    .ctx("Could not open")?
-                    .take(max)
-                    .read_to_end(&mut b)
-                    .ctx("Could not read")?;
+                let mut f = std::fs::File::open(path).ctx("Could not open")?.take(8192);
+                f.read_to_end(&mut b).ctx("Could not read")?;
+                // The beginning tells whether it is text at all. The rest of a film or an archive is not needed.
+                if decode(&b).is_some() {
+                    f.set_limit(max.saturating_sub(b.len() as u64));
+                    f.read_to_end(&mut b).ctx("Could not read")?;
+                }
                 if let Some((t, enc)) = decode(&b) {
                     if enc != "utf-8" {
                         d.meta.insert("encoding".into(), json!(enc));

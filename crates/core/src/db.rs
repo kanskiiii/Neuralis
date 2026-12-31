@@ -44,6 +44,12 @@ CREATE TABLE ai_log(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, c
 ", "
 ALTER TABLE conversations ADD COLUMN effort TEXT NOT NULL DEFAULT '';
 ALTER TABLE conversations ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
+", "
+CREATE TABLE sources(path TEXT PRIMARY KEY, dest TEXT NOT NULL, skip INTEGER NOT NULL DEFAULT 1, last_scan INTEGER) WITHOUT ROWID;
+CREATE TABLE copies(src TEXT PRIMARY KEY, dest TEXT NOT NULL, size INTEGER NOT NULL, modified INTEGER NOT NULL, hash TEXT NOT NULL) WITHOUT ROWID;
+CREATE INDEX copies_dest ON copies(dest);
+-- Notes with other names are read again, so that search finds those names: a size that is off by one does that and nobody notices.
+UPDATE files SET size=size+1, hash='' WHERE meta LIKE '%\"alias%';
 "];
 
 const INDEX_SCHEMA: &str = "

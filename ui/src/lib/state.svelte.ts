@@ -2,6 +2,7 @@
 import { speak, told } from './i18n'
 import { connect, on, onDrop, rpc, win } from './api'
 import { GraphStore } from './graph'
+import { num } from './format'
 import { hash01, type Universe } from '../engine/universe'
 import { plot } from '../engine/plot'
 import { pathBetween } from './path'
@@ -44,7 +45,13 @@ class State {
   toasts: { id: number; text: string; kind: string; act?: { label: string; run: () => void } }[] = $state([])
   palette = $state('')
   dialog: any = $state(null)
+  /** The heading or block a link leads to, until the note has scrolled there. */
+  jump = $state('')
   importing: string[] = $state([])
+  /** The import or scan that runs now or ran last, and what came of it. */
+  job = $derived(this.tasks.findLast((t: any) => t.job))
+  busy = $derived(this.job?.status === 'running')
+  outcome: any = $state(null)
   dropping = $state(false)
   settingsTab = $state('general')
   approvals: any[] = $state([])
@@ -59,7 +66,7 @@ class State {
   insTab = $state('review')
   /** The part of a page left free for the live brain, as space taken on each side. */
   hole: { l: number; t: number; r: number; b: number } | null = $state(null)
-  overview: any = $state({ recent: [], modified: [], favorites: [], searches: [], tags: [], roots: [] })
+  overview: any = $state({ recent: [], modified: [], favorites: [], searches: [], tags: [], roots: [], sources: [] })
   bare = $derived(!this.panels.left && !this.panels.right && !this.panels.bottom && !this.panels.top)
 }
 export const st = new State()
@@ -286,8 +293,9 @@ export function reveal(id: number) {
   if (!st.space) st.view = 'universe'
   select(id, { fly: true })
 }
-export function open(id: number, name = graph.get(id)?.name ?? '') {
+export function open(id: number, name = graph.get(id)?.name ?? '', at = '') {
   if (id <= 0) return reveal(id)
+  st.jump = at
   if (!st.tabs.some((t) => t.id === id)) st.tabs.push({ id, name, dirty: false })
   if (st.view !== 'doc') st.back = st.view
   st.tab = id
@@ -411,6 +419,30 @@ function paintGroups() {
 }
 export async function loadOverview() {
   st.overview = (await run('overview')) ?? st.overview
+}
+
+/** Looks for changes in every connected and copied folder. The import page shows the outcome, elsewhere a message does. */
+export async function scanAll() {
+  if (st.busy) return
+  st.outcome = null
+  const r = await run<any[]>('root.scan')
+  if (!r) return
+  const n = (k: string) => r.reduce((s, x) => s + (x[k] ?? 0), 0)
+  finished({ scan: true, added: n('added'), changed: n('changed'), moved: n('moved'), removed: n('removed'), failed: n('failed'), notes: r.flatMap((x) => x.error ?? []) })
+}
+export async function importFiles(args: any) {
+  st.outcome = null
+  const r = await run('import.run', args)
+  if (r) finished(r)
+  return !!r
+}
+function finished(o: any) {
+  st.outcome = o
+  void loadOverview()
+  if (st.view === 'import') return
+  const see = { label: 'Details', run: () => (st.view = 'import') }
+  if (o.scan && o.notes.length) toast(o.notes[0], 'error', see)
+  else toast(o.scan && !(o.added + o.changed + o.moved + o.removed) ? 'Everything is up to date' : `${num(o.added)} added, ${num(o.changed)} updated`, 'ok', see)
 }
 
 // ---- neural activity: real events become light -------------------------------------------------------------------

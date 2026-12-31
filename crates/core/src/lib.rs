@@ -24,8 +24,9 @@ use parking_lot::{Mutex, RwLock};
 use rusqlite::params;
 use serde_json::{json, Value};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
 use util::*;
 
 type Listener = Box<dyn Fn(&str, &Value) + Send + Sync>;
@@ -41,6 +42,8 @@ pub struct App {
     tasks: Mutex<Vec<Value>>,
     next: AtomicU64,
     watcher: Mutex<Option<mpsc::Sender<index::Job>>>,
+    /// How many imports run. What the watcher sees meanwhile waits, because the import reads those files itself.
+    pub(crate) importing: AtomicUsize,
     pub ai: ai::State,
     pub dev: dev::State,
     pub http: Mutex<Option<http::Server>>,
@@ -70,6 +73,7 @@ impl App {
             tasks: Default::default(),
             next: AtomicU64::new(1),
             watcher: Default::default(),
+            importing: Default::default(),
             ai: Default::default(),
             dev: Default::default(),
             http: Default::default(),
@@ -128,8 +132,18 @@ impl App {
     }
 
     pub fn task(&self, title: &str, total: usize) -> Task<'_> {
+        self.begin(json!({ "title": title, "total": total }))
+    }
+    /// A task whose steps can be followed: `look`, `copy`, `read`, `connect`, then `done`. `job` is `import`, `copy`, `move` or `scan`.
+    pub fn job(&self, job: &str, title: &str) -> Task<'_> {
+        self.begin(json!({ "title": title, "total": 0, "job": job, "step": "look", "since": now() }))
+    }
+    fn begin(&self, mut v: Value) -> Task<'_> {
         let id = self.uid();
-        let v = json!({ "id": id, "title": title, "done": 0, "total": total, "status": "running", "text": "", "started": now() });
+        config::merge(
+            &mut v,
+            &json!({ "id": id, "done": 0, "status": "running", "text": "", "started": now() }),
+        );
         let mut t = self.tasks.lock();
         t.push(v.clone());
         let extra = t.len().saturating_sub(60);
@@ -140,6 +154,7 @@ impl App {
             app: self,
             id,
             closed: AtomicBool::new(false),
+            told: Mutex::new(Instant::now()),
         }
     }
     fn update_task(&self, id: u64, f: impl FnOnce(&mut Value)) {
@@ -156,12 +171,52 @@ impl App {
     }
 }
 
+/// Keeps the watcher waiting while it lives.
+pub(crate) struct Quiet<'a>(&'a App);
+impl<'a> Quiet<'a> {
+    pub fn new(app: &'a App) -> Self {
+        app.importing.fetch_add(1, Ordering::SeqCst);
+        Quiet(app)
+    }
+}
+impl Drop for Quiet<'_> {
+    fn drop(&mut self) {
+        self.0.importing.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 pub struct Task<'a> {
     app: &'a App,
     id: u64,
     closed: AtomicBool,
+    told: Mutex<Instant>,
 }
 impl Task<'_> {
+    pub fn step(&self, step: &str, total: usize, file: &str) {
+        self.app.update_task(self.id, |t| {
+            t["step"] = json!(step);
+            t["since"] = json!(now());
+            t["done"] = json!(0);
+            t["part"] = Value::Null;
+            t["total"] = json!(total);
+            t["file"] = json!(file);
+        });
+    }
+    /// Progress with the file it is at, ten times a second at most.
+    /// `part` is how much of the work is done, from 0 to 1, where files differ a lot in size.
+    pub fn at(&self, done: usize, file: &str, part: Option<f64>) {
+        let Some(mut told) = self.told.try_lock() else {
+            return;
+        };
+        if told.elapsed() > Duration::from_millis(100) {
+            *told = Instant::now();
+            self.app.update_task(self.id, |t| {
+                t["done"] = json!(done);
+                t["file"] = json!(file);
+                t["part"] = json!(part);
+            });
+        }
+    }
     pub fn progress(&self, done: usize) {
         self.app.update_task(self.id, |t| t["done"] = json!(done));
     }
@@ -170,6 +225,10 @@ impl Task<'_> {
         self.app.update_task(self.id, |t| {
             t["status"] = json!(status);
             t["text"] = json!(text);
+            t["ended"] = json!(now());
+            if t["step"].is_string() {
+                t["step"] = json!("done");
+            }
             if status == "ok" {
                 t["done"] = t["total"].clone();
             }

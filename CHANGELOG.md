@@ -2,6 +2,30 @@
 
 The part under a version number is shown in the app and on GitHub when that version is released.
 
+## 1.3.0
+
+Importing is fast and tells you what it does, and notes can do much more.
+
+- Importing is many times faster. A test folder of 3.4 GB with 25,000 files now takes a little over a minute. The old version was not finished with it after many minutes. Files are read once instead of up to five times and copied several at a time, and every copy is still checked against its original
+- Importing shows where it is: looking, copying, reading and connecting, with the percentage, the current file and the time left. The sidebar shows the percentage on every page. At the end you see what is new, what you already had, and which files could not be copied and why
+- "Scan all" really looks again. Folders you copied into the vault are now remembered, and what is new or changed in them comes in. A copy that you edited in Neuralis is never overwritten: the new version is put beside it. For folders that you imported with an older version, import them once more, and they are followed from then on. What you already have is not copied twice
+- Boxes in notes: `> [!tip]`, `> [!warning]` and eleven more, with a title, inside each other, and with + or - to open and close them
+- Show another note, or one part of it, inside a note: `![[Note]]`, `![[Note#Heading]]` and `![[Note#^block]]`. It changes when the other note changes
+- Links to a heading or a block: `[[Note#Heading]]`, `[[#Heading]]` and `[[Note#^block]]` go right to that place
+- Other names for a note: write `aliases: [Name, Other name]` at its top, and links with these names find it. Search finds them too
+- Formulas, written in LaTeX between `$` or `$$`
+- Diagrams in a `mermaid` block: flowcharts, sequences, states, classes, mind maps and pie charts. Other kinds are shown as text
+- Footnotes: `[^1]` and `^[like this]`
+- Four new buttons above the editor: callout, formula, diagram and footnote. After `[[` it also suggests other names, and after `#` the headings of that note
+- Checkboxes can be ticked in the finished view
+- A picture in a note can have a width: `![[picture.png|300]]`
+- Formulas and diagrams are drawn by Neuralis itself. Nothing is loaded from the internet
+- A PDF that cannot be read in 20 seconds no longer holds up all other files, and films and archives are not read as text any more
+- The colour of a link to a missing note is right again in Polish and Russian
+- Everything new is also in Polish and Russian
+
+Your database is updated at the first start, and a copy of the old one is kept beside it.
+
 ## 1.2.1
 
 Every light is one of your files, and the whole interface is glass.

@@ -222,6 +222,109 @@ fn import_modes_keep_originals_and_find_duplicates() {
     assert!(!src.join("b/copy.md").exists());
 }
 
+/// A folder that was copied into the vault is looked at again by "Scan all", without importing it once more.
+#[test]
+fn scanning_brings_what_is_new_in_copied_folders() {
+    let t = T::new(false);
+    let src = t.dir.path().join("src");
+    put(&src.join("a/one.md"), "# One\nfirst");
+    put(&src.join("two.md"), "# Two\nsecond");
+    put(&src.join("three.md"), "# Three\nthird");
+    let p = json!([src]);
+    t.ok("import.run", json!({ "paths": p, "mode": "copy" }));
+    let sum = |k: &str, r: &Value| -> u64 {
+        r.as_array().unwrap().iter().filter_map(|x| x[k].as_u64()).sum()
+    };
+    let r = t.ok("root.scan", json!({}));
+    assert_eq!((sum("added", &r), sum("changed", &r)), (0, 0), "{r}");
+
+    put(&src.join("a/new.md"), "# New\nfresh");
+    put(&src.join("two.md"), "# Two\nsecond, written again");
+    // The copy of three.md was edited in the vault, and the original changed as well.
+    let mine = t.id("three.md");
+    t.ok("file.write", json!({ "id": mine, "text": "# Three\nmy words" }));
+    put(&src.join("three.md"), "# Three\nother words here");
+    std::fs::remove_file(src.join("a/one.md")).unwrap();
+    let r = t.ok("root.scan", json!({}));
+    assert!(t.id("new.md") > 0);
+    let text = |n: &str| t.ok("file.read", json!({ "id": t.id(n) }))["text"].as_str().unwrap().to_string();
+    assert!(text("two.md").contains("written again"));
+    assert!(text("three.md").contains("my words"), "your own words are never overwritten");
+    assert!(text("three 2.md").contains("other words"));
+    assert!(t.id("one.md") > 0, "a copy stays when the original is deleted");
+    assert_eq!((sum("added", &r), sum("changed", &r)), (2, 1), "{r}");
+    // The words that were replaced can be brought back.
+    let two = t.id("two.md");
+    assert!(!t.ok("file.versions", json!({ "id": two })).as_array().unwrap().is_empty());
+    let r = t.ok("root.scan", json!({}));
+    assert_eq!((sum("added", &r), sum("changed", &r)), (0, 0), "{r}");
+
+    // Forgetting the folder leaves the copies alone.
+    let o = t.ok("overview", json!({}));
+    assert_eq!(o["sources"].as_array().unwrap().len(), 1, "{o}");
+    t.ok("source.forget", json!({ "path": o["sources"][0]["path"] }));
+    put(&src.join("late.md"), "# Late");
+    t.ok("root.scan", json!({}));
+    assert!(t.call("file.find", json!({ "key": "late.md" })).is_err());
+    assert!(t.id("two.md") > 0);
+}
+
+/// A note is found by its other names, in links and in search, and a link to a heading or block still is a link.
+#[test]
+fn other_names_headings_and_blocks_connect_notes() {
+    let t = T::new(false);
+    put(&PathBuf::from(t.v("Machine learning.md")), "---\naliases: [ML, Lernende Systeme]\n---\n# Machine learning\n\n## History\n\nold ^start");
+    put(&PathBuf::from(t.v("a.md")), "See [[ML]].");
+    put(&PathBuf::from(t.v("b.md")), "See [[Machine learning#History|how it began]] and ![[Machine learning#^start]].");
+    t.ok("root.scan", json!({}));
+    assert!(t.edge("a.md", "Machine learning.md", "link"));
+    assert!(t.edge("b.md", "Machine learning.md", "link"));
+    let id = t.id("a.md");
+    let r = t.ok("node.relations", json!({ "id": id }));
+    assert_eq!(r["items"].as_array().unwrap().iter().find(|x| x["kind"] == "link").unwrap()["why"], "This document links to it");
+    let hits = t.ok("search", json!({ "q": "Lernende" }));
+    assert!(hits.to_string().contains("Machine learning.md"), "{hits}");
+    let g = t.ok("graph.get", json!({}));
+    assert!(g["nodes"].as_array().unwrap().iter().any(|n| n[12][0] == "ML"));
+}
+
+/// Someone who watches an import always sees where it is, also when it is small.
+#[test]
+fn imports_and_scans_report_every_step() {
+    let t = T::new(false);
+    let src = t.dir.path().join("src");
+    for i in 0..5 {
+        put(&src.join(format!("n{i}.md")), format!("# N{i}"));
+    }
+    let seen = Arc::new(std::sync::Mutex::new(vec![]));
+    let s = seen.clone();
+    t.app.listen(move |k, v| {
+        if k == "task" {
+            s.lock().unwrap().push(v.clone());
+        }
+    });
+    let steps = || -> Vec<String> {
+        let mut v: Vec<String> = std::mem::take(&mut *seen.lock().unwrap())
+            .iter()
+            .map(|x| format!("{}:{}", x["job"].as_str().unwrap_or(""), x["step"].as_str().unwrap_or("")))
+            .collect();
+        v.dedup();
+        v
+    };
+    t.ok("import.run", json!({ "paths": [src], "mode": "copy" }));
+    assert_eq!(steps(), ["copy:look", "copy:copy", "copy:read", "copy:connect", "copy:done"]);
+    t.ok("root.scan", json!({}));
+    let s = steps();
+    assert_eq!((s.first().unwrap().as_str(), s.last().unwrap().as_str()), ("scan:look", "scan:done"), "{s:?}");
+    // A folder that cannot be reached is reported, not called up to date.
+    t.ok("import.run", json!({ "paths": [src], "mode": "index" }));
+    std::fs::rename(&src, t.dir.path().join("away")).unwrap();
+    let r = t.ok("root.scan", json!({}));
+    assert!(r.as_array().unwrap().iter().any(|x| x["error"].is_string()));
+    let last = t.ok("app.state", json!({}))["tasks"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["status"], "error", "{last}");
+}
+
 /// The new place is reported before the old one is known to be gone, as when a file is moved during a scan.
 #[test]
 fn a_move_seen_in_two_parts_keeps_its_identity() {

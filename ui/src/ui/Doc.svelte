@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { tick as settled } from 'svelte'
   import { told } from '../lib/i18n'
-  import { X, Bold, Italic, Heading1, Heading2, List, ListOrdered, ListChecks, Code, Link2, Quote, Table, Undo2, Redo2, Crosshair, SquareCode, Columns2, Eye, PenLine } from '@lucide/svelte'
+  import { X, Bold, Italic, Heading1, Heading2, List, ListOrdered, ListChecks, Code, Link2, Quote, Table, Undo2, Redo2, Crosshair, SquareCode, Columns2, Eye, PenLine, Info, Sigma, Workflow, Superscript } from '@lucide/svelte'
   import { closeTab, graph, reveal, run, set, st, toast, unsaved } from '../lib/state.svelte'
   import { fileUrl, rpc } from '../lib/api'
   import { KIND_ICON } from '../lib/icons'
-  import { clean, live, md } from '../lib/md'
+  import { clean, live, md, show } from '../lib/md'
+  import { line } from '../lib/parts'
   import { num, size } from '../lib/format'
   import Editor from './Editor.svelte'
   import Json from './Json.svelte'
@@ -77,17 +79,31 @@
     if (r) { t.dirty = false; toast('Your version was kept as a copy beside the note', 'info') }
   }
   const setMode = (m: typeof mode) => { mode = m; set({ ui: { docMode: m } }) }
-  const TOOLS: [string, any, string][] = [['h1', Heading1, 'Title'], ['h2', Heading2, 'Heading'], ['bold', Bold, 'Bold (Ctrl+B)'], ['italic', Italic, 'Italic (Ctrl+I)'], ['list', List, 'List'], ['num', ListOrdered, 'Numbered list'], ['check', ListChecks, 'Checklist'], ['quote', Quote, 'Quote'], ['code', Code, 'Code'], ['block', SquareCode, 'Code block'], ['table', Table, 'Table'], ['link', Link2, 'Link a note'], ['undo', Undo2, 'Undo (Ctrl+Z)'], ['redo', Redo2, 'Redo (Ctrl+Y)']]
+  const TOOLS: [string, any, string][] = [['h1', Heading1, 'Title'], ['h2', Heading2, 'Heading'], ['bold', Bold, 'Bold (Ctrl+B)'], ['italic', Italic, 'Italic (Ctrl+I)'], ['list', List, 'List'], ['num', ListOrdered, 'Numbered list'], ['check', ListChecks, 'Checklist'], ['quote', Quote, 'Quote'], ['code', Code, 'Code'], ['block', SquareCode, 'Code block'], ['table', Table, 'Table'], ['link', Link2, 'Link a note'], ['callout', Info, 'Callout'], ['math', Sigma, 'Formula'], ['diagram', Workflow, 'Diagram'], ['foot', Superscript, 'Footnote'], ['undo', Undo2, 'Undo (Ctrl+Z)'], ['redo', Redo2, 'Redo (Ctrl+Y)']]
   let html = $state('')
+  let shown = $state('')
+  let page: HTMLElement | undefined = $state()
   let rt = 0
-  $effect(() => { const t = text, show = isMd && mode !== 'edit'; if (!show) return; st.gv; clearTimeout(rt); rt = window.setTimeout(() => (html = md(t)), html ? 120 : 0) })
+  let took = 0 // very long notes are drawn less often, so that typing never waits for them
+  $effect(() => { const t = text; if (!isMd || mode === 'edit') return; st.gv; clearTimeout(rt); rt = window.setTimeout(() => { const s = performance.now(); html = md(t); shown = t; void settled().then(() => (took = performance.now() - s)) }, html ? Math.max(120, took * 4) : 0) })
+  // A link to a heading or block: wait until this note is on the page, then go there.
+  $effect(() => {
+    const at = st.jump
+    if (!at || !isMd || f?.id !== st.tab || (mode !== 'read' && !ed) || (mode !== 'edit' && shown !== text)) return
+    void settled().then(() => {
+      st.jump = ''
+      const found = [mode !== 'edit' && !!page && show(page, at), mode !== 'read' && ed?.go(line(text, at))].some(Boolean)
+      if (!found) toast('This part of the note was not found', 'info')
+    })
+  })
   /** Ticking a checkbox in the preview changes the note itself. */
   function tick(e: MouseEvent) {
     const b = e.target as HTMLInputElement
     if (b.tagName !== 'INPUT' || b.type !== 'checkbox') return
-    const all = [...(e.currentTarget as HTMLElement).querySelectorAll('input[type=checkbox]')], n = all.indexOf(b)
+    if (!f.editable) return void e.preventDefault()
+    const all = [...(e.currentTarget as HTMLElement).querySelectorAll('input[type=checkbox]')].filter((x) => !x.closest('.embed')), n = all.indexOf(b)
     let k = -1, fence = false
-    const t = text.split('\n').map((l) => { if (/^\s*(```|~~~)/.test(l)) fence = !fence; return !fence && /^\s*(?:[-*+]|\d+\.) \[[ xX]\]/.test(l) && ++k === n ? l.replace(/\[[ xX]\]/, (m) => (m === '[ ]' ? '[x]' : '[ ]')) : l }).join('\n')
+    const t = text.split('\n').map((l) => { if (/^[\s>]*(```|~~~)/.test(l)) fence = !fence; return !fence && /^[\s>]*(?:[-*+]|\d+[.)]) \[[ xX]\]\s+\S/.test(l) && ++k === n ? l.replace(/\[[ xX]\]/, (m) => (m === '[ ]' ? '[x]' : '[ ]')) : l }).join('\n')
     e.preventDefault()
     ed ? ed.reset(t) : null
     change(t)
@@ -111,7 +127,7 @@
       <div class="bd" class:split={isMd && mode === 'split'}>
         {#if isMd}
           {#if mode !== 'read'}<Editor bind:this={ed} {text} name={f.name} readonly={!f.editable} {change} save={() => save()} />{/if}
-          {#if mode !== 'edit'}<div class="scroll rd"><!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions --><div class="md pg" style:--doc={`${st.s.appearance.editorSize}px`} use:live onclick={tick}>{@html html}</div></div>{/if}
+          {#if mode !== 'edit'}<div class="scroll rd"><!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions --><div class="md pg" style:--doc={`${st.s.appearance.editorSize}px`} bind:this={page} use:live onclick={tick}>{@html html}</div></div>{/if}
         {:else if f.kind === 'image' && !(f.ext === 'svg' && raw)}<Picture src={fileUrl(f.id)} name={f.name} />
         {:else if f.ext === 'pdf'}<Pdf src={fileUrl(f.id)} />
         {:else if f.html !== undefined}<div class="scroll rd full"><div class="md pg paper">{@html clean(f.html)}</div></div>
@@ -132,7 +148,7 @@
 <style>
   .doc { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden } .tabs { display: flex; gap: 3px; padding: 7px 8px 0; overflow: auto; flex: none } .tabs::-webkit-scrollbar { display: none }
   .tb { display: flex; align-items: center; height: 32px; border-radius: 10px; color: var(--ink3); max-width: 230px; padding-right: 5px; flex: none } .tb:hover { background: var(--fill) } .tb.on { background: var(--fill2); color: var(--ink) } .tb .row { padding: 0 4px 0 12px; height: 100%; min-width: 0 } .tb i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none } .cl { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; opacity: 0 } .tb:hover .cl, .tb.on .cl { opacity: .7 } .cl:hover { background: var(--fill2) }
-  .bar { display: flex; align-items: center; gap: 3px; padding: 7px 10px 7px 14px; min-height: 44px; flex: none } .bar .num, .st { margin-right: 10px; white-space: nowrap } .bad { color: var(--bad) } .bar .seg { margin-right: 5px } .bar .seg button { padding: 0 9px; display: grid; place-items: center }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 7px 10px 7px 14px; min-height: 44px; flex: none } .bar > .cut { flex: 999 1 0 } .bar .num, .st { margin-right: 10px; white-space: nowrap } .bad { color: var(--bad) } .bar .seg { margin-right: 5px } .bar .seg button { padding: 0 9px; display: grid; place-items: center }
   .bd { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) } .bd.split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) } .split .rd { border-left: 1px solid var(--line) } .pg { max-width: 780px; margin: 0 auto; padding: 14px 34px 120px } .paper { background: rgba(255,255,255,.03); border-radius: 14px; padding-top: 34px; margin-top: 8px }
   iframe { width: calc(100% - 20px); height: calc(100% - 10px); margin: 0 10px 10px; border: 0; background: #fff; border-radius: 12px } video { max-width: 90%; max-height: 70vh; border-radius: 12px } .conf { display: flex; align-items: center; gap: 8px; margin: 0 12px 8px; padding: 9px 10px 9px 14px; border-radius: 11px; background: rgba(255,196,107,.15) } .nt { padding: 6px 16px 9px }
 </style>

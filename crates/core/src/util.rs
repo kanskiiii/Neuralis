@@ -49,9 +49,44 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Res<()> {
 }
 
 pub fn hash_file(path: &Path) -> Res<String> {
-    let mut h = blake3::Hasher::new();
     let mut f = std::fs::File::open(path).ctx("Could not open the file")?;
-    std::io::copy(&mut f, &mut h).ctx("Could not read the file")?;
+    let mut h = blake3::Hasher::new();
+    pour(&mut f, |b| {
+        h.update(b);
+        Ok(())
+    })
+    .ctx("Could not read the file")?;
+    Ok(h.finalize().to_hex()[..32].to_string())
+}
+/// Reads to the end in large pieces: small ones make big files several times slower.
+fn pour(
+    f: &mut std::fs::File,
+    mut each: impl FnMut(&[u8]) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::io::Read;
+    let size = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut buf = vec![0; (size + 1).clamp(4096, 1 << 20) as usize];
+    loop {
+        match f.read(&mut buf) {
+            Ok(0) => return Ok(()),
+            Ok(n) => each(&buf[..n])?,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+/// Copies into a new file and returns the hash of what was read. `step` hears how many bytes went through.
+pub fn copy_hashed(from: &Path, to: &Path, step: impl Fn(u64)) -> std::io::Result<String> {
+    use std::io::Write;
+    let mut f = std::fs::File::open(from)?;
+    let mut out = std::fs::File::create_new(to)?;
+    let mut h = blake3::Hasher::new();
+    pour(&mut f, |b| {
+        h.update(b);
+        step(b.len() as u64);
+        out.write_all(b)
+    })
+    .inspect_err(|_| drop(std::fs::remove_file(to)))?;
     Ok(h.finalize().to_hex()[..32].to_string())
 }
 

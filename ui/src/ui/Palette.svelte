@@ -5,7 +5,7 @@
   import { Search, CornerDownLeft, Clock, FilePlus2, Regex, TextQuote, Sparkle } from '@lucide/svelte'
   import { rpc } from '../lib/api'
   import { ACTIONS, keyOf } from '../lib/keys'
-  import { graph, newNote, open, prompt, reveal, run, st, toast, arrange, setMode, surprise, light, sections, templates, fromTemplate } from '../lib/state.svelte'
+  import { graph, newNote, open, prompt, reveal, run, st, toast, arrange, setMode, surprise, light, sections, templates, fromTemplate, scanAll } from '../lib/state.svelte'
   import { KIND_ICON } from '../lib/icons'
   import { ARRANGE, inkColor, MODES } from '../lib/looks.svelte'
   import { dirOf, marked, num } from '../lib/format'
@@ -32,7 +32,7 @@
       ...ARRANGE.map(([k, n]) => ({ label: `Arrangement: ${n}`, hint: '', run: () => { if (!st.space) st.view = 'universe'; void arrange(k) } })),
       ...sections().map((x) => ({ label: `Light up: ${x.name}`, hint: num(x.files.length), run: () => { if (!st.space) st.view = 'universe'; light(x.key) } })),
       { label: 'Back up now', hint: '', run: async () => { if (await run('backup.run')) toast('Backup finished and verified', 'ok') } },
-      { label: 'Scan all folders', hint: '', run: () => run('root.scan') },
+      { label: 'Scan all folders', hint: '', run: () => void scanAll() },
       { label: 'Save a web page', hint: '', run: async () => { const u = await prompt('Save a web page', 'https://', 'The text is saved as a note', 'Save'); if (u) { const r = await run('import.web', { url: u }); if (r) open(r.id, r.name) } } }]
     return s ? all.filter((c) => s.split(' ').every((w) => c.label.toLowerCase().includes(w))) : all
   })

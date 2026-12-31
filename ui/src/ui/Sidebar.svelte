@@ -33,7 +33,7 @@
       {#if n.v === 'ai' && (st.approvals.length || st.running.length)}<em class:warn={st.approvals.length > 0} class="num">{st.approvals.length || st.running.length}</em>{/if}</button>{/each}
   </nav>
   <nav class="more">
-    {#each MORE as n}<button class="nav sm" class:on={st.view === n.v} class:lit={st.view === n.v} aria-current={st.view === n.v ? 'page' : undefined} title={keyOf(n.k)} onclick={() => (st.view = n.v)}><n.i size={15} /><span class="grow">{n.n}</span>{#if n.v === 'insights' && st.proposals}<em class="num">{st.proposals}</em>{/if}</button>{/each}
+    {#each MORE as n}<button class="nav sm" class:on={st.view === n.v} class:lit={st.view === n.v} aria-current={st.view === n.v ? 'page' : undefined} title={keyOf(n.k)} onclick={() => (st.view = n.v)}><n.i size={15} /><span class="grow">{n.n}</span>{#if n.v === 'insights' && st.proposals}<em class="num">{st.proposals}</em>{/if}{#if n.v === 'import' && st.busy}{@const j = st.job}<em class="num run">{j.total ? `${Math.floor((j.part ?? j.done / j.total) * 100)}%` : ''}<svg viewBox="0 0 12 12" role="img" aria-label="Importing"><circle cx="6" cy="6" r="4.6" /></svg></em>{/if}</button>{/each}
   </nav>
   <div class="scroll grow list">
     {#each [['Open now', st.tabs], ['Favorites', st.overview.favorites], ['Recent', st.overview.recent.filter((r: any) => !st.tabs.some((t) => t.id === r.id))]] as [t, l]}
@@ -55,6 +55,7 @@
   .nav { position: relative; display: flex; align-items: center; gap: 11px; width: 100%; height: 34px; padding: 0 11px; border-radius: 11px; color: var(--ink2); font-weight: 500; transition: background .16s, color .16s } .nav:hover { color: var(--ink) } .nav:not(.on):hover, .nav.sm:hover { background: var(--fill) } .nav.on { color: #fff }
   .nav.sm { height: 29px; font-weight: 440; border-radius: 9px } .nav.lit { background: rgba(255,255,255,.13); box-shadow: var(--rim); color: #fff } .nav u { width: 6px; height: 6px; border-radius: 50%; background: var(--warn) }
   .nav em { font-style: normal; font-size: 11px; font-weight: 600; min-width: 18px; text-align: center; padding: 0 5px; border-radius: 9px; background: var(--fill2) } .nav em.warn { background: var(--warn); color: #241500 }
+  .nav em.run { display: flex; align-items: center; gap: 5px; background: color-mix(in srgb, var(--accent) 26%, transparent) } .run svg { width: 11px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-dasharray: 17 12; animation: s .9s linear infinite } @keyframes s { to { transform: rotate(360deg) } }
   .up { overflow: hidden; margin-bottom: 4px; color: var(--ink); font-weight: 560; background: color-mix(in srgb, var(--accent) 24%, transparent) } .nav.up:hover { background: color-mix(in srgb, var(--accent) 36%, transparent) } .up i { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 40%, transparent); transition: width .3s } .up > :global(:not(i)) { position: relative }
   .list { margin: 6px -4px; padding: 0 4px } .h { padding: 12px 11px 5px }
 </style>

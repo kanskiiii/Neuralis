@@ -6,11 +6,11 @@ export const EDGES = ['folder', 'link', 'reference', 'tag', 'name', 'similar', '
 export const EDGE_LABEL: Record<string, string> = { folder: 'Folder', link: 'Link', reference: 'Mention', tag: 'Shared tag', name: 'Similar name', similar: 'Similar text', meta: 'Shared metadata', project: 'Same project', user: 'Added by you', ai: 'AI, approved', suggested: 'AI suggestion' }
 export const KIND_LABEL: Record<string, string> = { note: 'Notes', image: 'Images', project: 'Projects', research: 'Research', code: 'Code', document: 'Documents', data: 'Data', web: 'Web pages', folder: 'Folders', other: 'Other' }
 
-export interface GNode { id: number; name: string; kind: number; cluster: number; folder: number; size: number; created: number; modified: number; added: number; degree: number; flags: number; color: string | null }
+export interface GNode { id: number; name: string; kind: number; cluster: number; folder: number; size: number; created: number; modified: number; added: number; degree: number; flags: number; color: string | null; alias: string[] }
 export interface GEdge { a: number; b: number; kind: number; w: number }
 export interface Cluster { id: number; label: string; count: number }
 
-const node = (r: any[]): GNode => ({ id: r[0], name: r[1], kind: r[2], cluster: r[3], folder: r[4], size: r[5], created: r[6], modified: r[7], added: r[8], degree: r[9], flags: r[10], color: r[11] })
+const node = (r: any[]): GNode => ({ id: r[0], name: r[1], kind: r[2], cluster: r[3], folder: r[4], size: r[5], created: r[6], modified: r[7], added: r[8], degree: r[9], flags: r[10], color: r[11], alias: r[12] ?? [] })
 const edge = (r: any[]): GEdge => ({ a: r[0], b: r[1], kind: r[2], w: r[3] })
 
 export class GraphStore {

@@ -2029,6 +2029,7 @@ mod tests {
                 err: false,
                 broken: false,
                 color: None,
+                alias: vec![],
                 degree: 1,
                 slot: -1,
             });

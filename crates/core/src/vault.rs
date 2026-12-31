@@ -1,10 +1,12 @@
 //! Everything that touches the user's files. Rules: never overwrite silently, keep the previous version, delete to the recycle bin.
-use crate::{db::rows, extract, index, util::*, App};
+use crate::{db::rows, extract, index, util::*, App, Quiet, Task};
+use parking_lot::Mutex;
 use regex::Regex;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 pub fn path_of(app: &App, id: i64) -> Res<PathBuf> {
@@ -583,7 +585,7 @@ pub fn preview(app: &App, paths: &[PathBuf]) -> Res<Value> {
         .ctx("db")?
         .flatten()
         .collect();
-    let have: std::collections::HashMap<String, String> = app
+    let have: HashMap<String, String> = app
         .db
         .r()
         .prepare("SELECT hash,path FROM files WHERE size>0")
@@ -614,12 +616,19 @@ pub fn preview(app: &App, paths: &[PathBuf]) -> Res<Value> {
 }
 
 pub fn copy_verified(from: &Path, to: &Path) -> Res<()> {
-    if to.exists() {
-        return Err(format!("{} already exists", to.display()));
-    }
+    copy_checked(from, to, |_| {}).map(drop)
+}
+/// Copies, reads the copy back and compares it with what was read from the original. Returns the hash.
+fn copy_checked(from: &Path, to: &Path, step: impl Fn(u64)) -> Res<String> {
     std::fs::create_dir_all(to.parent().unwrap()).ctx("Could not create the folder")?;
-    std::fs::copy(from, to).map_err(|e| format!("Could not copy {}: {e}", from.display()))?;
-    if hash_file(from)? != hash_file(to)? {
+    let hash = copy_hashed(from, to, step).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("{} already exists", to.display())
+        } else {
+            format!("Could not copy {}: {e}", from.display())
+        }
+    })?;
+    if hash != hash_file(to)? {
         let _ = std::fs::remove_file(to);
         return Err(format!(
             "The copy of {} did not match the original, so it was discarded",
@@ -632,7 +641,7 @@ pub fn copy_verified(from: &Path, to: &Path) -> Res<()> {
             .open(to)
             .and_then(|f| f.set_modified(t));
     }
-    Ok(())
+    Ok(hash)
 }
 
 /// modes: `index` links folders where they are, `copy` duplicates into the vault, `move` relocates into the vault.
@@ -648,18 +657,18 @@ pub fn import(app: &Arc<App>, a: &Value) -> Res<Value> {
         return Err(format!("{} does not exist", m.display()));
     }
     let mode = a["mode"].as_str().unwrap_or("index");
+    let job = app.job(if mode == "index" { "import" } else { mode }, "Importing");
+    let _quiet = Quiet::new(app);
     let mut notes: Vec<String> = vec![];
-    let mut rep = json!({ "added": 0, "failed": 0 });
+    let mut rep = json!({ "added": 0, "changed": 0, "unchanged": 0, "failed": 0 });
     let add = |rep: &mut Value, r: index::Report| {
-        for k in ["added", "failed"] {
-            rep[k] = json!(
-                rep[k].as_u64().unwrap_or(0)
-                    + if k == "added" {
-                        r.added.len()
-                    } else {
-                        r.failed
-                    } as u64
-            );
+        for (k, n) in [
+            ("added", r.added.len()),
+            ("changed", r.changed.len()),
+            ("unchanged", r.unchanged),
+            ("failed", r.failed),
+        ] {
+            rep[k] = json!(rep[k].as_u64().unwrap_or(0) + n as u64);
         }
         if rep["first"].is_null() {
             rep["first"] = json!(r.added.first());
@@ -669,31 +678,27 @@ pub fn import(app: &Arc<App>, a: &Value) -> Res<Value> {
         let watch = a["watch"].as_bool().unwrap_or(true);
         for p in &paths {
             // A single file is indexed in place by linking the folder it is in, which would bring in its neighbours: say so instead.
-            if p.is_file() {
-                if index::root_of(app, p).is_none() {
-                    return Err(format!("{} is a single file outside your folders. Copy or move it into the vault, or connect its folder.", p.display()));
-                }
-                add(
-                    &mut rep,
-                    index::paths(app, std::slice::from_ref(p), "import")?,
-                );
-                continue;
+            if p.is_file() && index::root_of(app, p).is_none() {
+                return Err(format!("{} is a single file outside your folders. Copy or move it into the vault, or connect its folder.", p.display()));
             }
             if let Some((_, r)) = index::root_of(app, p) {
-                notes.push(format!(
-                    "{} is already part of {}",
-                    p.display(),
-                    r.display()
-                ));
-                add(
-                    &mut rep,
-                    index::paths(app, std::slice::from_ref(p), "import")?,
-                );
+                if !p.is_file() {
+                    notes.push(format!(
+                        "{} is already part of {}",
+                        p.display(),
+                        r.display()
+                    ));
+                }
+                let one = std::slice::from_ref(p);
+                add(&mut rep, index::paths_in(app, one, "import", Some(&job))?);
                 continue;
             }
             let id = add_root(app, p, "linked", watch)?;
             app.rewatch();
-            add(&mut rep, index::scan(app, id, "import", false)?);
+            add(
+                &mut rep,
+                index::scan_in(app, id, "import", false, Some(&job))?,
+            );
         }
     } else {
         let only: Option<HashSet<String>> = a["only"].as_array().map(|v| {
@@ -706,79 +711,300 @@ pub fn import(app: &Arc<App>, a: &Value) -> Res<Value> {
             None => app.cfg.read().paths.imports.clone(),
         };
         let skip = a["skipDuplicates"].as_bool().unwrap_or(true);
-        let mut have: HashSet<String> = if skip {
-            app.db
-                .r()
-                .prepare("SELECT hash FROM files WHERE size>0")
-                .ctx("db")?
-                .query_map([], |r| r.get(0))
-                .ctx("db")?
-                .flatten()
-                .collect()
-        } else {
-            HashSet::new()
-        };
+        // Whole folders are remembered, so that "Scan all" finds what is added to them later.
+        if mode == "copy" && only.is_none() {
+            for p in paths.iter().filter(|p| p.is_dir()) {
+                let p = p.canonicalize().map(strip_unc).unwrap_or(p.clone());
+                if index::root_of(app, &p).is_none_or(|r| !inside(&dest, &r.1)) {
+                    app.db.w().execute("INSERT OR REPLACE INTO sources(path,dest,skip,last_scan) VALUES(?1,?2,?3,?4)", params![path_str(&p), path_str(&dest), skip, now()]).ctx("db")?;
+                }
+            }
+        }
         let (files, _) = gather(&paths, &index::ignore_list(app));
         let files: Vec<_> = files
             .into_iter()
             .filter(|f| only.as_ref().is_none_or(|o| o.contains(&path_str(&f.0))))
             .collect();
-        let task = app.task(
-            if mode == "move" {
-                "Moving files into the vault"
-            } else {
-                "Copying files into the vault"
-            },
-            files.len(),
-        );
-        let (mut made, mut dup, mut failed) = (vec![], 0, 0);
-        for (i, (from, rel)) in files.iter().enumerate() {
-            if inside(from, &dest) {
-                continue;
-            }
-            if skip && from.metadata().is_ok_and(|m| m.len() > 0) {
-                match hash_file(from) {
-                    Ok(h) if !have.insert(h.clone()) => {
-                        dup += 1;
-                        continue;
-                    }
-                    _ => {}
-                }
-            }
-            let to = unique_path(&dest.join(rel));
-            let r = copy_verified(from, &to).and_then(|_| {
-                if mode == "move" {
-                    std::fs::remove_file(from).ctx("Copied, but the original could not be removed")
-                } else {
-                    Ok(())
-                }
-            });
-            match r {
-                Ok(()) => made.push(to),
-                Err(e) => {
-                    failed += 1;
-                    if notes.len() < 40 {
-                        notes.push(e);
-                    }
-                }
-            }
-            if i % 20 == 0 {
-                task.progress(i);
-            }
-        }
-        task.done(
-            if failed > 0 { "error" } else { "ok" },
-            &format!(
-                "{} files, {dup} duplicates skipped, {failed} failed",
-                made.len()
-            ),
-        );
-        add(&mut rep, index::paths(app, &made, "import")?);
-        rep["duplicates"] = json!(dup);
-        rep["copyFailed"] = json!(failed);
+        let how = if mode == "move" { How::Move } else { How::Copy };
+        let b = bring(app, &files, &dest, skip, how, &job)?;
+        add(&mut rep, index::paths_in(app, &b.made, "import", Some(&job))?);
+        rep["duplicates"] = json!(b.same);
+        rep["copyFailed"] = json!(b.failed.len());
+        notes.extend(b.failed.into_iter().take(40));
     }
+    let failed = rep["copyFailed"].as_u64().unwrap_or(0);
+    job.done(
+        if failed > 0 { "error" } else { "ok" },
+        &if failed > 0 {
+            format!("{} added, {failed} could not be copied", rep["added"])
+        } else {
+            format!("{} added", rep["added"])
+        },
+    );
     rep["notes"] = json!(notes);
     Ok(rep)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum How {
+    Copy,
+    Move,
+    /// Copy again what is new or changed in a folder that was copied before.
+    Again,
+}
+#[derive(Default)]
+struct Brought {
+    made: Vec<PathBuf>,
+    same: usize,
+    failed: Vec<String>,
+}
+
+type Copy = (String, i64, i64, String);
+enum Fate {
+    /// Not ours to copy.
+    Out,
+    Same(Option<Copy>),
+    Made(PathBuf, Copy),
+}
+
+/// Copies or moves files into the vault, several at a time, and remembers where each copy came from.
+fn bring(
+    app: &Arc<App>,
+    files: &[(PathBuf, PathBuf)],
+    dest: &Path,
+    skip: bool,
+    how: How,
+    job: &Task,
+) -> Res<Brought> {
+    use rayon::prelude::*;
+    let known: HashMap<String, Copy> = app
+        .db
+        .r()
+        .prepare("SELECT src,dest,size,modified,hash FROM copies")
+        .ctx("db")?
+        .query_map([], |r| {
+            Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+        })
+        .ctx("db")?
+        .flatten()
+        .collect();
+    let sizes: Vec<i64> = files
+        .par_iter()
+        .map(|f| f.0.metadata().map(|m| m.len() as i64).unwrap_or(0))
+        .collect();
+    // Only files of the same size can be the same, so only those are read before they are copied.
+    let mut twins: HashMap<i64, u32> = HashMap::new();
+    let mut have: HashSet<String> = HashSet::new();
+    if skip {
+        let db = app.db.r();
+        let mut st = db
+            .prepare("SELECT hash,size FROM files WHERE size>0")
+            .ctx("db")?;
+        let mut q = st.query([]).ctx("db")?;
+        while let Some(r) = q.next().ctx("db")? {
+            have.insert(r.get(0).ctx("db")?);
+            twins.insert(r.get(1).ctx("db")?, 1);
+        }
+        sizes
+            .iter()
+            .for_each(|s| *twins.entry(*s).or_default() += 1);
+    }
+    let have = Mutex::new(have);
+    // Opening and checking a file takes about as long as copying one more megabyte.
+    const EACH: f64 = 1048576.0;
+    let total = (sizes.iter().sum::<i64>() as f64 + files.len() as f64 * EACH).max(1.0);
+    let (count, bytes) = (AtomicUsize::new(0), AtomicU64::new(0));
+    if how != How::Again {
+        job.step("copy", files.len(), "");
+    }
+    let one = |from: &PathBuf, rel: &PathBuf| -> Res<Fate> {
+        if inside(from, dest) {
+            return Ok(Fate::Out);
+        }
+        let name = rel.file_name().unwrap_or_default().to_string_lossy();
+        let src = path_str(from);
+        let m = from
+            .metadata()
+            .map_err(|e| format!("Could not copy {}: {e}", from.display()))?;
+        let (size, time) = (m.len() as i64, index::ms(m.modified()).unwrap_or(0));
+        let old = known
+            .get(&src)
+            .filter(|_| how != How::Move && (skip || how == How::Again));
+        // A copy that was deleted from the vault comes back only when someone imports the folder again.
+        if old.is_some_and(|k| {
+            k.1 == size && k.2 == time && (how == How::Again || Path::new(&k.0).exists())
+        }) {
+            return Ok(Fate::Same(None));
+        }
+        if let Some(k) = old {
+            let hash = hash_file(from)?;
+            let copy = PathBuf::from(&k.0);
+            let now = hash_file(&copy).unwrap_or_default();
+            let note = (k.0.clone(), size, time, hash.clone());
+            // The copy already says the same, or only the date of the original changed.
+            if now == hash || how == How::Again && k.3 == hash {
+                return Ok(Fate::Same(Some(note)));
+            }
+            // An untouched copy follows its original and its earlier text is kept. One that was edited here stays as it is.
+            if now == k.3 && size < 20 << 20 && copy.metadata().is_ok_and(|m| m.len() < 20 << 20) {
+                keep_version(app, &copy, "import", true)?;
+                let b = std::fs::read(from).ctx("Could not read the file")?;
+                atomic_write(&copy, &b)?;
+                have.lock().insert(hash);
+                return Ok(Fate::Made(copy, note));
+            }
+        }
+        let place = dest.join(rel);
+        if skip && size > 0 && twins.get(&size).is_some_and(|n| *n > 1) {
+            let hash = hash_file(from)?;
+            if !have.lock().insert(hash.clone()) {
+                let there = hash_file(&place).is_ok_and(|h| h == hash);
+                let at = if there { path_str(&place) } else { String::new() };
+                return Ok(Fate::Same(Some((at, size, time, hash))));
+            }
+        }
+        let to = unique_path(&place);
+        let hash = copy_checked(from, &to, |n| {
+            let b = bytes.fetch_add(n, Ordering::Relaxed) + n;
+            let done = count.load(Ordering::Relaxed);
+            let part = (b as f64 + done as f64 * EACH) / total;
+            job.at(done, &name, Some(part.min(1.0)));
+        })?;
+        if how == How::Move {
+            std::fs::remove_file(from).ctx("Copied, but the original could not be removed")?;
+        }
+        let note = (path_str(&to), size, time, hash);
+        Ok(Fate::Made(to, note))
+    };
+    // More at once does not make a disk faster, and leaves nothing for the rest of the computer.
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(std::thread::available_parallelism().map_or(4, |n| n.get().clamp(2, 8)))
+        .build()
+        .ctx("Could not start copying")?;
+    let done: Vec<Res<Fate>> = pool.install(|| {
+        files
+            .par_iter()
+            .with_max_len(1)
+            .zip(&sizes)
+            .map(|((from, rel), size)| {
+                let r = one(from, rel);
+                if !matches!(r, Ok(Fate::Made(..))) {
+                    bytes.fetch_add(*size as u64, Ordering::Relaxed);
+                }
+                count.fetch_add(1, Ordering::Relaxed);
+                r
+            })
+            .collect()
+    });
+    let mut out = Brought::default();
+    let mut notes: Vec<(String, Copy)> = vec![];
+    for ((from, _), r) in files.iter().zip(done) {
+        match r {
+            Ok(Fate::Out) => {}
+            Ok(Fate::Same(n)) => {
+                out.same += 1;
+                notes.extend(n.map(|n| (path_str(from), n)));
+            }
+            Ok(Fate::Made(p, n)) => {
+                out.made.push(p);
+                notes.push((path_str(from), n));
+            }
+            Err(e) => out.failed.push(e),
+        }
+    }
+    if how != How::Move {
+        app.db.tx(|t| {
+            let mut st = t
+                .prepare("INSERT OR REPLACE INTO copies(src,dest,size,modified,hash) VALUES(?1,?2,?3,?4,?5)")
+                .ctx("db")?;
+            notes.iter().try_for_each(|(s, c)| st.execute(params![s, c.0, c.1, c.2, c.3]).ctx("db").map(drop))
+        })?;
+    }
+    Ok(out)
+}
+
+/// Looks through every connected folder, and every folder that was copied into the vault, for what is new.
+pub fn scan_all(app: &Arc<App>) -> Res<Value> {
+    let job = app.job("scan", "Scanning your folders");
+    let _quiet = Quiet::new(app);
+    let mut out = vec![];
+    for (id, path, _) in index::roots(app)? {
+        job.step("look", 0, &path.file_name().unwrap_or_default().to_string_lossy());
+        let mut r = index::scan_in(app, id, "user", false, Some(&job))
+            .map(|r| r.json())
+            .unwrap_or_else(|e| json!({ "error": e }));
+        r["path"] = json!(path);
+        out.push(r);
+    }
+    let sources: Vec<(String, String, bool)> = app
+        .db
+        .r()
+        .prepare("SELECT path,dest,skip FROM sources ORDER BY path")
+        .ctx("db")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .ctx("db")?
+        .flatten()
+        .collect();
+    for (path, dest, skip) in sources {
+        let p = Path::new(&path);
+        job.step("look", 0, &p.file_name().unwrap_or_default().to_string_lossy());
+        let mut r = again(app, p, &dest, skip, &job)
+            .unwrap_or_else(|e| json!({ "error": e }));
+        r["path"] = json!(path);
+        out.push(r);
+    }
+    let sum = |k: &str| out.iter().filter_map(|r| r[k].as_u64()).sum::<u64>();
+    match out.iter().find_map(|r| r["error"].as_str()) {
+        Some(e) => job.done("error", e),
+        None => job.done(
+            "ok",
+            &format!(
+                "{} added, {} updated, {} removed",
+                sum("added"),
+                sum("changed"),
+                sum("removed")
+            ),
+        ),
+    }
+    Ok(json!(out))
+}
+fn again(app: &Arc<App>, src: &Path, dest: &str, skip: bool, job: &Task) -> Res<Value> {
+    if !src.is_dir() {
+        return Err(format!(
+            "{} is not reachable, so its documents were kept as they were",
+            src.display()
+        ));
+    }
+    let (files, _) = gather(&[src.to_path_buf()], &index::ignore_list(app));
+    let b = bring(app, &files, &folder(app, Some(dest))?, skip, How::Again, job)?;
+    let mut r = index::paths_in(app, &b.made, "import", Some(job))?.json();
+    app.db
+        .w()
+        .execute(
+            "UPDATE sources SET last_scan=?2 WHERE path=?1",
+            params![path_str(src), now()],
+        )
+        .ctx("db")?;
+    if let Some(e) = b.failed.first() {
+        r["error"] = json!(e);
+    }
+    Ok(r)
+}
+
+/// Stops bringing in what is new in a copied folder. The copies stay.
+pub fn forget_source(app: &App, path: &str) -> Res<Value> {
+    let pre = format!("{path}{}", std::path::MAIN_SEPARATOR);
+    app.db.tx(|t| {
+        t.execute("DELETE FROM sources WHERE path=?1", [path])
+            .ctx("db")?;
+        t.execute(
+            "DELETE FROM copies WHERE substr(src,1,?2)=?1",
+            params![pre, pre.chars().count() as i64],
+        )
+        .ctx("db")
+        .map(drop)
+    })?;
+    Ok(json!({}))
 }
 
 /// Saves a web page as a Markdown note that remembers where it came from. Runs only when the user asks.

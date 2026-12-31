@@ -46,19 +46,30 @@ In 3D or flat, in 15 colour themes, with sliders for the shape. Every style mean
 
 **Write**
 - A Markdown editor with links between notes, a finished view beside it, templates and a note for each day.
+- Coloured boxes, formulas, diagrams, footnotes, and other notes shown inside a note, written the same way as in Obsidian.
 - An Obsidian vault opens as it is. Everything stays an ordinary file.
 - Nothing gets lost: up to 60 earlier versions of every note, deleted files go to the recycle bin, a checked backup every day, and a warning instead of an overwrite when another program changed the same file.
+
+![A note with a box, formulas and a diagram, written on the left and finished on the right](docs/img/notes.webp)
+
+**Bring your files in**
+
+<img src="docs/img/import-close.webp" width="440" align="right" alt="An import at work, with its steps, the percentage and the time left">
+
+- Use folders where they are, or copy or move them into the vault. Every copy is checked.
+- You see what happens at every moment, and at the end what is new and what was already there.
+- "Scan all" brings in what is new or changed. A copy that you edited is never overwritten.
+
+<br clear="right">
 
 **Understand**
 - Subjects are found by themselves and get their own colour.
 - The timeline shows your notes as they were on any day.
 - Insights lists notes with similar text that are not linked yet, duplicates and links that lead nowhere.
 
-| Search | Editor |
-| --- | --- |
-| ![Search](docs/img/search-close.webp) | ![Editor](docs/img/editor-close.webp) |
-| **Timeline** | **Insights** |
-| ![Timeline](docs/img/timeline-close.webp) | ![Insights](docs/img/insights-close.webp) |
+| Search | Timeline | Insights |
+| --- | --- | --- |
+| ![Search](docs/img/search-close.webp) | ![Timeline](docs/img/timeline-close.webp) | ![Insights](docs/img/insights-close.webp) |
 
 **Ask your own AI**
 
@@ -107,6 +118,18 @@ When a new version is out, an update button appears at the bottom of the sidebar
 | Ctrl+H | Hide the whole interface |
 
 A note in the folder `Templates` becomes a template. `{{title}}`, `{{date}}` and `{{time}}` are filled in. A template called `Daily` is used for today's note.
+
+### Written in notes
+
+| You write | You get |
+| --- | --- |
+| `[[Note]]`, `[[Note#Heading]]`, `[[Note#^block]]` | A link to a note, or to one place in it |
+| `![[Note]]`, `![[Note#Heading]]` | That note, or a part of it, shown right there |
+| `aliases: [Other name]` at the top | Links with the other name find this note |
+| `> [!tip] Title` | A coloured box. `[!tip]-` starts closed |
+| `$x^2$`, `$$x^2$$` | A formula in the line, or on its own |
+| A code block called `mermaid` | A flowchart, sequence, state or class diagram, mind map or pie chart |
+| `[^1]` and `[^1]: Text`, or `^[Text]` | A footnote |
 
 ## AI and privacy
 

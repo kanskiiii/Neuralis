@@ -10,22 +10,42 @@
   import { search, searchKeymap, highlightSelectionMatches } from '@codemirror/search'
   import { autocompletion, closeBrackets, type CompletionContext } from '@codemirror/autocomplete'
   import { describe, highlighting } from '../lib/highlight'
+  import { rpc } from '../lib/api'
+  import { resolve } from '../lib/md'
+  import { marks, plain } from '../lib/parts'
   import { graph, st, run } from '../lib/state.svelte'
   let { text = '', name = 'x.md', readonly = false, change, save }: { text?: string; name?: string; readonly?: boolean; change: (t: string) => void; save?: () => void } = $props()
   let el: HTMLDivElement
   let v: EditorView
   const isMd = /\.(md|markdown|mdx)$/i.test(name)
-  function links(c: CompletionContext) {
-    const m = c.matchBefore(/\[\[[^\]\n]*/)
-    if (m) return { from: m.from + 2, options: graph.nodes.filter((n) => n.id > 0).slice(0, 20000).map((n) => ({ label: n.name.replace(/\.md$/i, ''), type: 'text', apply: (w: EditorView, _: any, a: number, b: number) => { const l = n.name.replace(/\.md$/i, ''), more = w.state.sliceDoc(b, b + 2) === ']]'; w.dispatch({ changes: { from: a, to: b, insert: l + (more ? '' : ']]') }, selection: { anchor: a + l.length + 2 } }) } })), validFor: /^[^\]\n]*$/ }
+  const put = (l: string) => (w: EditorView, _: any, a: number, b: number) => { const more = w.state.sliceDoc(b, b + 2) === ']]'; w.dispatch({ changes: { from: a, to: b, insert: l + (more ? '' : ']]') }, selection: { anchor: a + l.length + 2 } }) }
+  async function links(c: CompletionContext) {
+    const m = c.matchBefore(/\[\[[^\]\n]*/), h = /^\[\[([^#|]*)#[^|]*$/.exec(m?.text ?? '')
+    if (m && h) {
+      const id = h[1] ? resolve(h[1]) : 0, t: string = h[1] ? (id && (await rpc('file.read', { id }).catch(() => null))?.text) || '' : c.state.doc.toString()
+      return { from: m.from + h[1].length + 3, options: marks(t).map((x) => ({ label: x.depth ? plain(x.name) : `^${x.name}`, detail: '#'.repeat(x.depth), type: 'text' })).map((o) => ({ ...o, apply: put(o.label) })), validFor: /^[^\]\n|]*$/ }
+    }
+    if (m) return { from: m.from + 2, options: graph.nodes.filter((n) => n.id > 0).slice(0, 20000).flatMap((n) => { const l = n.name.replace(/\.md$/i, ''); return [{ label: l, type: 'text', apply: put(l) }, ...n.alias.map((a) => ({ label: a, detail: l, type: 'text', apply: put(`${l}|${a}`) }))] }), validFor: /^[^\]\n#]*$/ }
     const t = c.matchBefore(/(?:^|\s)#[\p{L}\p{N}_/-]*/u)
     if (t && t.text.trim().length > 1) return { from: t.from + t.text.indexOf('#') + 1, options: st.overview.tags.map((x: any) => ({ label: x.tag })) }
     return null
   }
   const wrap = (a: string, b = a) => (w: EditorView) => { const r = w.state.selection.main, s = w.state.sliceDoc(r.from, r.to), on = s.startsWith(a) && s.endsWith(b) && s.length >= a.length + b.length; w.dispatch({ changes: { from: r.from, to: r.to, insert: on ? s.slice(a.length, -b.length) : a + s + b }, selection: on ? { anchor: r.from, head: r.to - a.length - b.length } : { anchor: r.from + a.length, head: r.to + a.length } }); return true }
   const line = (p: string) => (w: EditorView) => { const l = w.state.doc.lineAt(w.state.selection.main.head), old = /^(#{1,6} |- \[[ x]\] |[-*] |\d+\. |> )/.exec(l.text)?.[0] ?? ''; w.dispatch({ changes: { from: l.from, to: l.from + old.length, insert: old === p ? '' : p } }); return true }
+  /** Puts something that needs its own lines below the line of the cursor, and the cursor `at` characters into it. */
+  const below = (t: string, at: number) => (w: EditorView) => { const l = w.state.doc.lineAt(w.state.selection.main.head), gap = l.text.trim() ? '\n\n' : ''; w.dispatch({ changes: { from: l.to, insert: gap + t }, selection: { anchor: l.to + gap.length + at }, scrollIntoView: true }) }
+  /** Shows a line at the top, for links to a heading. */
+  export function go(n: number) {
+    if (n < 0) return false
+    const at = v.state.doc.line(Math.min(n + 1, v.state.doc.lines)).from
+    v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 24 }) })
+    return true
+  }
   export function act(k: string) {
-    const m: Record<string, (w: EditorView) => unknown> = { bold: wrap('**'), italic: wrap('_'), code: wrap('`'), link: wrap('[[', ']]'), h1: line('# '), h2: line('## '), list: line('- '), num: line('1. '), check: line('- [ ] '), quote: line('> '), undo, redo,
+    const m: Record<string, (w: EditorView) => unknown> = { bold: wrap('**'), italic: wrap('_'), code: wrap('`'), link: wrap('[[', ']]'), h1: line('# '), h2: line('## '), list: line('- '), num: line('1. '), check: line('- [ ] '), quote: line('> '), undo, redo, math: wrap('$'),
+      callout: (w) => { const r = w.state.selection.main; if (r.empty) return below('> [!note] \n> ', 10)(w); const a = w.state.doc.lineAt(r.from), z = w.state.doc.lineAt(r.to); w.dispatch({ changes: { from: a.from, to: z.to, insert: '> [!note] \n' + w.state.sliceDoc(a.from, z.to).replace(/^/gm, '> ') }, selection: { anchor: a.from + 10 } }) },
+      diagram: below('```mermaid\nflowchart LR\n  A[Start] --> B[End]\n```\n', 30),
+      foot: (w) => { const t = w.state.doc.toString(), n = Math.max(0, ...[...t.matchAll(/\[\^(\d+)\]/g)].map((m) => +m[1])) + 1, add = `${t.endsWith('\n') ? '' : '\n'}\n[^${n}]: `, at = w.state.selection.main.to; w.dispatch({ changes: [{ from: at, insert: `[^${n}]` }, { from: t.length, insert: add }], selection: { anchor: t.length + add.length + `[^${n}]`.length }, scrollIntoView: true }) },
       block: (w) => { const r = w.state.selection.main; w.dispatch({ changes: { from: r.from, to: r.to, insert: '```\n' + w.state.sliceDoc(r.from, r.to) + '\n```\n' }, selection: { anchor: r.from + 3 } }) },
       table: (w) => { const p = w.state.selection.main.head; w.dispatch({ changes: { from: p, insert: '\n| Column | Column |\n| --- | --- |\n|  |  |\n' } }) } }
     m[k]?.(v)
@@ -53,6 +73,8 @@
       parent: el,
       state: EditorState.create({
         doc: text,
+        // Writing starts below the properties of a note, not inside them.
+        selection: { anchor: isMd ? (/^---\n[\s\S]*?\n---(\n|$)/.exec(text.replace(/\r\n?/g, '\n'))?.[0].length ?? 0) : 0 },
         extensions: [
           ...(isMd ? [] : [lineNumbers(), foldGutter()]), history(), drawSelection(), indentOnInput(), bracketMatching(), closeBrackets(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), EditorView.lineWrapping, EditorState.readOnly.of(readonly),
           keymap.of([{ key: 'Mod-s', run: () => (save?.(), true) }, { key: 'Mod-b', run: wrap('**') }, { key: 'Mod-i', run: wrap('_') }, ...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),

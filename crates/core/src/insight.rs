@@ -52,6 +52,10 @@ pub fn relations(app: &App, id: i64) -> Res<Value> {
                 .node(*o)
                 .map(|n| n.name.to_lowercase())
                 .unwrap_or_default();
+            let alias: Vec<String> = g
+                .node(*o)
+                .map(|n| n.alias.iter().map(|a| a.to_lowercase()).collect())
+                .unwrap_or_default();
             let stem = name
                 .rsplit_once('.')
                 .map(|x| x.0.to_string())
@@ -63,7 +67,7 @@ pub fn relations(app: &App, id: i64) -> Res<Value> {
                         q.flatten().any(|t| {
                             let t = t.to_lowercase();
                             let l = t.rsplit(['/', '\\']).next().unwrap_or(&t);
-                            l == name || l == stem
+                            l == name || l == stem || alias.iter().any(|a| a == l)
                         })
                     })
                 })
@@ -385,5 +389,6 @@ pub fn overview(app: &App) -> Res<Value> {
         "searches": f("SELECT q,ts FROM searches ORDER BY ts DESC LIMIT 20")?,
         "tags": f("SELECT tag,count(*) AS n FROM tags GROUP BY tag ORDER BY n DESC,tag LIMIT 500")?,
         "roots": f("SELECT r.id,r.path,r.name,r.kind,r.watch,r.last_scan,(SELECT count(*) FROM files f WHERE f.root=r.id) AS files FROM roots r ORDER BY r.id")?,
+        "sources": f("SELECT path,dest,last_scan FROM sources ORDER BY path")?,
     }))
 }

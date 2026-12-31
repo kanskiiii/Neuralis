@@ -187,14 +187,9 @@ pub fn call(app: &Arc<App>, cmd: &str, a: &Value) -> Res<Value> {
         "import.web" => vault::save_web(app, s("url")?)?,
         "root.scan" => match a["id"].as_i64() {
             Some(i) => index::scan(app, i, "user", a["force"].as_bool().unwrap_or(false))?.json(),
-            None => {
-                let mut out = vec![];
-                for (i, ..) in index::roots(app)? {
-                    out.push(index::scan(app, i, "user", false).map(|r| r.json()).unwrap_or_else(|e| json!({ "error": e })));
-                }
-                json!(out)
-            }
+            None => vault::scan_all(app)?,
         },
+        "source.forget" => vault::forget_source(app, s("path")?)?,
         "root.watch" => {
             exec("UPDATE roots SET watch=?2 WHERE id=?1", &[&id()?, &a["on"].as_bool().unwrap_or(true)])?;
             app.rewatch();

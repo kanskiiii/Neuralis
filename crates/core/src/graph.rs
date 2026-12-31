@@ -41,6 +41,7 @@ pub struct Node {
     pub err: bool,
     pub broken: bool,
     pub color: Option<String>,
+    pub alias: Vec<String>,
     pub degree: u32,
     pub slot: i64,
 }
@@ -289,12 +290,14 @@ fn stem_key(name: &str) -> String {
 struct Resolver<'a> {
     by_path: HashMap<String, i64>,
     by_name: HashMap<String, Vec<(i64, &'a str)>>,
+    by_alias: HashMap<String, Vec<(i64, &'a str)>>,
 }
 impl<'a> Resolver<'a> {
     fn new(files: &'a [Node]) -> Self {
         let mut r = Resolver {
             by_path: HashMap::with_capacity(files.len()),
             by_name: HashMap::with_capacity(files.len() * 2),
+            by_alias: HashMap::new(),
         };
         for f in files {
             r.by_path
@@ -307,6 +310,10 @@ impl<'a> Resolver<'a> {
                     .push((f.id, &f.path));
             }
             r.by_name.entry(n).or_default().push((f.id, &f.path));
+            for a in &f.alias {
+                let a = a.to_lowercase();
+                r.by_alias.entry(a).or_default().push((f.id, &f.path));
+            }
         }
         r
     }
@@ -329,7 +336,7 @@ impl<'a> Resolver<'a> {
             up = d.rsplit_once('/').map(|x| x.0);
         }
         let last = t.rsplit('/').next().unwrap_or(t);
-        let c = self.by_name.get(last)?;
+        let c = self.by_name.get(last).or_else(|| self.by_alias.get(last))?;
         // Several files share the name: the one closest in the folder tree wins, Markdown before others.
         let common = |p: &str| {
             p.bytes()
@@ -396,11 +403,17 @@ pub fn build(app: &App) -> Res<Graph> {
                     cluster: r.get::<_, Option<i64>>(11)?.unwrap_or(0),
                     slot: r.get::<_, Option<i64>>(12)?.unwrap_or(-1),
                     folder: 0,
+                    alias: vec![],
                     degree: 0,
                 })
             };
-            let n = get().ctx("graph")?;
+            let mut n = get().ctx("graph")?;
             let m: String = r.get(13).ctx("graph")?;
+            if m.contains("\"alias") {
+                n.alias = serde_json::from_str(&m)
+                    .map(|m| crate::extract::aliases(&m))
+                    .unwrap_or_default();
+            }
             if m.len() > 2 {
                 metas.push((n.id, m));
             }
@@ -523,6 +536,7 @@ pub fn build(app: &App) -> Res<Graph> {
             err: false,
             broken: false,
             color,
+            alias: vec![],
             degree: 0,
             slot,
         });
@@ -1114,7 +1128,8 @@ pub fn node_json(n: &Node) -> Value {
         n.added,
         n.degree,
         n.fav as u8 | (n.err as u8) << 1 | (n.broken as u8) << 2,
-        n.color
+        n.color,
+        n.alias
     ])
 }
 fn edge_json(e: &Edge) -> Value {

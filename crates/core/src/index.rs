@@ -1,11 +1,12 @@
 //! Keeps the database in step with the disk: scanning, incremental re-indexing and live watching.
-use crate::{extract, graph, util::*, App};
+use crate::{extract, graph, util::*, App, Task};
 use notify::Watcher;
 use rayon::prelude::*;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
@@ -33,7 +34,7 @@ impl Report {
     }
 }
 
-fn ms(t: std::io::Result<std::time::SystemTime>) -> Option<i64> {
+pub fn ms(t: std::io::Result<std::time::SystemTime>) -> Option<i64> {
     t.ok()?
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
@@ -119,6 +120,16 @@ fn walk(app: &App, root: i64, base: &Path, from: &Path) -> (Vec<Found>, Vec<Stri
 }
 
 pub fn scan(app: &Arc<App>, root: i64, source: &str, force: bool) -> Res<Report> {
+    scan_in(app, root, source, force, None)
+}
+/// Like `scan`, and reports its steps to `job`.
+pub fn scan_in(
+    app: &Arc<App>,
+    root: i64,
+    source: &str,
+    force: bool,
+    job: Option<&Task>,
+) -> Res<Report> {
     let _busy = app.index_lock.lock();
     let base = app
         .db
@@ -203,6 +214,7 @@ pub fn scan(app: &Arc<App>, root: i64, source: &str, force: bool) -> Res<Report>
             "Indexing {}",
             base.file_name().unwrap_or_default().to_string_lossy()
         ),
+        job,
     )?;
     r.ignored = ignored;
     app.db
@@ -217,6 +229,14 @@ pub fn scan(app: &Arc<App>, root: i64, source: &str, force: bool) -> Res<Report>
 
 /// Re-indexes specific paths: files, folders, or paths that no longer exist.
 pub fn paths(app: &Arc<App>, list: &[PathBuf], source: &str) -> Res<Report> {
+    paths_in(app, list, source, None)
+}
+pub fn paths_in(
+    app: &Arc<App>,
+    list: &[PathBuf],
+    source: &str,
+    job: Option<&Task>,
+) -> Res<Report> {
     let _busy = app.index_lock.lock();
     let ignore = ignore_list(app);
     let (mut found, mut gone) = (vec![], vec![]);
@@ -263,7 +283,7 @@ pub fn paths(app: &Arc<App>, list: &[PathBuf], source: &str) -> Res<Report> {
     if found.is_empty() && gone.is_empty() {
         return Ok(Report::default());
     }
-    apply(app, found, gone, source, false, "Indexing")
+    apply(app, found, gone, source, false, "Indexing", job)
 }
 
 struct Ready {
@@ -274,6 +294,7 @@ struct Ready {
     old: Option<(i64, String)>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn apply(
     app: &Arc<App>,
     found: Vec<Found>,
@@ -281,6 +302,7 @@ fn apply(
     source: &str,
     force: bool,
     label: &str,
+    job: Option<&Task>,
 ) -> Res<Report> {
     let mut rep = Report::default();
     let known: HashMap<String, (i64, i64, i64, String)> = {
@@ -338,14 +360,24 @@ fn apply(
         }
     }
     let mut kept: HashSet<i64> = HashSet::new();
-    let task = (todo.len() > 40).then(|| app.task(label, todo.len()));
+    let task = (job.is_none() && todo.len() > 40).then(|| app.task(label, todo.len()));
+    if let Some(j) = job.filter(|_| !todo.is_empty()) {
+        j.step("read", todo.len(), "");
+    }
     let all = todo.len();
     let mut done = 0;
     let mut last = Instant::now();
     let mut pause = Duration::from_millis(900);
     let mut it = todo.into_iter().peekable();
     while it.peek().is_some() {
-        let batch: Vec<Found> = it.by_ref().take(96).collect();
+        // Enough files to keep every core busy, but not so much text that memory fills up.
+        let (mut batch, mut bytes) = (vec![], 0);
+        while batch.len() < 384 && bytes < 96 << 20 {
+            let Some(f) = it.next() else { break };
+            bytes += f.size.min(max as i64);
+            batch.push(f);
+        }
+        let count = AtomicUsize::new(done);
         let ready: Vec<Ready> = batch
             .into_par_iter()
             .filter_map(|f| {
@@ -357,6 +389,11 @@ fn apply(
                     .as_ref()
                     .map(|d| extract::terms(&d.title, &d.tags, &d.text))
                     .unwrap_or_default();
+                if let Some(j) = job {
+                    let n = count.fetch_add(1, Ordering::Relaxed) + 1;
+                    let name = f.path.file_name().unwrap_or_default();
+                    j.at(n, &name.to_string_lossy(), None);
+                }
                 Some(Ready {
                     f,
                     hash,
@@ -415,7 +452,7 @@ fn apply(
                 }
                 t.prepare_cached("DELETE FROM idx.fts WHERE rowid=?1").ctx("db")?.execute([id]).ctx("db")?;
                 let tags = d.tags.iter().cloned().collect::<Vec<_>>().join(" ");
-                t.prepare_cached("INSERT INTO idx.fts(rowid,name,path,tags,body) VALUES(?1,?2,?3,?4,?5)").ctx("db")?.execute(params![id, format!("{name} {}", d.title), rel, tags, d.text]).ctx("Could not index the text")?;
+                t.prepare_cached("INSERT INTO idx.fts(rowid,name,path,tags,body) VALUES(?1,?2,?3,?4,?5)").ctx("db")?.execute(params![id, format!("{name} {} {}", d.title, extract::aliases(&d.meta).join(" ")), rel, tags, d.text]).ctx("Could not index the text")?;
                 t.prepare_cached("INSERT OR REPLACE INTO idx.terms(file,terms) VALUES(?1,?2)").ctx("db")?.execute(params![id, json!(r.terms).to_string()]).ctx("db")?;
                 files.push((id, name, r.terms.clone(), was_known, moved, d.error.clone()));
             }
@@ -544,6 +581,9 @@ fn apply(
         }
     }
     if all > 0 || !gone.is_empty() {
+        if let Some(j) = job {
+            j.step("connect", 0, "");
+        }
         graph::refresh(app, None, source)?;
     }
     if let Some(t) = task {
@@ -579,6 +619,7 @@ pub fn repath(t: &rusqlite::Transaction, old: &str, new: &str) -> Res<()> {
         "UPDATE OR IGNORE edges SET a=?2 WHERE a=?1",
         "UPDATE OR IGNORE edges SET b=?2 WHERE b=?1",
         "UPDATE versions SET path=?2 WHERE path=?1",
+        "UPDATE copies SET dest=?2 WHERE dest=?1",
         "UPDATE OR IGNORE group_rules SET value=?2 WHERE type='file' AND value=?1",
     ] {
         t.execute(q, [old, new]).ctx("db")?;
@@ -718,6 +759,9 @@ pub fn watch(app: &Arc<App>) -> mpsc::Sender<Job> {
                 continue;
             }
             let Some(app) = weak.upgrade() else { return };
+            if app.importing.load(Ordering::SeqCst) > 0 {
+                continue;
+            }
             let r = if std::mem::take(&mut rescan) {
                 pending.clear();
                 roots(&app)
