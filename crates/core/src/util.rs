@@ -75,19 +75,66 @@ fn pour(
         }
     }
 }
-/// Copies into a new file and returns the hash of what was read. `step` hears how many bytes went through.
-pub fn copy_hashed(from: &Path, to: &Path, step: impl Fn(u64)) -> std::io::Result<String> {
-    use std::io::Write;
-    let mut f = std::fs::File::open(from)?;
-    let mut out = std::fs::File::create_new(to)?;
-    let mut h = blake3::Hasher::new();
-    pour(&mut f, |b| {
-        h.update(b);
-        step(b.len() as u64);
-        out.write_all(b)
-    })
-    .inspect_err(|_| drop(std::fs::remove_file(to)))?;
-    Ok(h.finalize().to_hex()[..32].to_string())
+/// Copies into a new file with the given date, reads the copy back and compares it with what was read. Returns the hash.
+/// `body` is the content where it was already read. `step` hears how many bytes went through.
+/// The copy stays open from the first byte to its date, because a virus scanner looks at a file each time it is opened.
+pub fn copy_hashed(
+    from: &Path,
+    to: &Path,
+    body: Option<&[u8]>,
+    when: Option<std::time::SystemTime>,
+    step: impl Fn(u64),
+) -> std::io::Result<String> {
+    use std::io::{Error, Seek, Write};
+    let new = || {
+        std::fs::File::options()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(to)
+    };
+    let mut source = match body {
+        Some(_) => None,
+        None => Some(std::fs::File::open(from)?),
+    };
+    let mut out = new().or_else(|e| match to.parent() {
+        Some(d) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(d)?;
+            new()
+        }
+        _ => Err(e),
+    })?;
+    let mut run = || {
+        let mut h = blake3::Hasher::new();
+        let mut put = |b: &[u8]| {
+            h.update(b);
+            step(b.len() as u64);
+            out.write_all(b)
+        };
+        match (&mut source, body) {
+            (Some(f), _) => pour(f, put)?,
+            (_, b) => put(b.unwrap_or_default())?,
+        }
+        let mut copy = blake3::Hasher::new();
+        out.rewind()?;
+        pour(&mut out, |b| {
+            copy.update(b);
+            Ok(())
+        })?;
+        let hash = h.finalize();
+        if hash != copy.finalize() {
+            return Err(Error::other(
+                "the copy did not match the original",
+            ));
+        }
+        if let Some(t) = when {
+            let _ = out.set_modified(t);
+        }
+        Ok(hash.to_hex()[..32].to_string())
+    };
+    let done = run();
+    drop(out);
+    done.inspect_err(|_| drop(std::fs::remove_file(to)))
 }
 
 pub fn hash_bytes(b: &[u8]) -> String {
@@ -225,6 +272,26 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn copies_are_whole_dated_and_never_overwrite() {
+        let d = tempfile::tempdir().unwrap();
+        let from = d.path().join("a.bin");
+        let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+        for (n, size) in [0usize, 5, 3 << 20].into_iter().enumerate() {
+            let b: Vec<u8> = (0..size).map(|i| (i * 7 % 251) as u8).collect();
+            std::fs::write(&from, &b).unwrap();
+            for body in [None, Some(b.as_slice())] {
+                let to = d.path().join(format!("new {n} {}/deep/b.bin", body.is_some()));
+                let h = copy_hashed(&from, &to, body, Some(when), |_| {}).unwrap();
+                assert_eq!(h, hash_bytes(&b));
+                assert_eq!(std::fs::read(&to).unwrap(), b);
+                assert_eq!(to.metadata().unwrap().modified().unwrap(), when);
+                let again = copy_hashed(&from, &to, body, None, |_| {}).unwrap_err();
+                assert_eq!(again.kind(), std::io::ErrorKind::AlreadyExists);
+                assert!(to.exists());
+            }
+        }
+    }
     #[test]
     fn names_and_paths() {
         assert_eq!(safe_name("a/b: c?"), "a b c");

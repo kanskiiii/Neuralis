@@ -376,7 +376,9 @@ pub fn assign_slots(g: &mut Graph, rebalance: bool) {
         let rank: HashMap<i64, usize> = order.iter().enumerate().map(|(i, c)| (*c, i)).collect();
         let mut list = files.clone();
         list.sort_by_key(|&i| (rank[&g.nodes[i].cluster], g.nodes[i].folder, g.nodes[i].id));
-        let m = ((list.len() as f32 * 1.18) as usize + 6).min(SLOTS.len());
+        // With more documents than places the numbers go on, and places are shared (`slot_pos`).
+        // shortcut: a million documents reach the numbers of the spine, raise SPINE before a vault gets that large.
+        let m = (list.len() as f32 * 1.18) as usize + 6;
         let mut slots: Vec<u32> = (0..m as u32).collect();
         let keys: Vec<i64> = list.iter().map(|&i| g.nodes[i].cluster).collect();
         let mut out = vec![0i64; list.len()];
@@ -428,7 +430,13 @@ pub fn assign_slots(g: &mut Graph, rebalance: bool) {
         .filter(|s| **s < SPINE)
         .max()
         .map_or(0, |s| s + 1);
-    let open = (open as usize).max(files.len() * 118 / 100 + 6);
+    let open = (open as usize)
+        .max(files.len() * 118 / 100 + 6)
+        .min(SLOTS.len());
+    let mut taken = used
+        .iter()
+        .filter(|s| (0..open as i64).contains(s))
+        .count();
     for (k, i) in fresh.into_iter().enumerate() {
         let id = g.nodes[i].id;
         // A new file without connections joins its vertebra, as long as the spine stays the smaller part.
@@ -460,13 +468,19 @@ pub fn assign_slots(g: &mut Graph, rebalance: bool) {
             SLOTS[hash(id) as usize % open.min(4000)]
         };
         let d = |p: &P| (0..3).map(|k| (p[k] - want[k]).powi(2)).sum::<f32>();
-        let best = SLOTS
-            .iter()
-            .take(open)
-            .enumerate()
-            .filter(|(s, _)| !used.contains(&(*s as i64)))
-            .min_by(|a, b| d(a.1).total_cmp(&d(b.1)))
-            .map(|x| x.0 as i64);
+        // Once every place is taken there is nothing to look for.
+        let best = (taken < open)
+            .then(|| {
+                SLOTS
+                    .iter()
+                    .take(open)
+                    .enumerate()
+                    .filter(|(s, _)| !used.contains(&(*s as i64)))
+                    .min_by(|a, b| d(a.1).total_cmp(&d(b.1)))
+                    .map(|x| x.0 as i64)
+            })
+            .flatten();
+        taken += best.is_some() as usize;
         let s = best.unwrap_or_else(|| SLOTS.len() as i64 + (hash(id) % SLOTS.len() as u64) as i64);
         used.insert(s);
         g.nodes[i].slot = s;
@@ -489,8 +503,9 @@ fn cut(list: &[usize], keys: &[i64], slots: &mut [u32], out: &mut [i64], depth: 
         .min_by_key(|&i| i.abs_diff(mid))
         .unwrap_or(mid)
         .max(1);
+    let place = |s: u32| SLOTS[s as usize % SLOTS.len()];
     let warp = |s: u32| -> P {
-        let p = SLOTS[s as usize];
+        let p = place(s);
         let w = |a: f32, b: f32| {
             0.09 * ((a * 6.1 + depth as f32).sin() + (b * 7.7 - depth as f32 * 1.7).cos())
                 + 0.04 * (a * 17.0 + b * 13.0).sin()
@@ -503,7 +518,7 @@ fn cut(list: &[usize], keys: &[i64], slots: &mut [u32], out: &mut [i64], depth: 
     };
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
     for s in slots.iter() {
-        let p = SLOTS[*s as usize];
+        let p = place(*s);
         for k in 0..3 {
             lo[k] = lo[k].min(p[k]);
             hi[k] = hi[k].max(p[k]);
@@ -2212,6 +2227,28 @@ mod tests {
             );
             assert!(a == 0 && b > 300, "{s} {a} {b}");
         }
+    }
+    #[test]
+    fn more_documents_than_places_still_make_every_form() {
+        let mut g = sample(90_000);
+        assign_slots(&mut g, false);
+        for i in 90_001..=92_000 {
+            g.nodes.push(Node {
+                id: i,
+                slot: -1,
+                ..g.nodes[0].clone()
+            });
+            g.idx.insert(i, g.nodes.len() - 1);
+        }
+        assign_slots(&mut g, false);
+        assign_slots(&mut g, true);
+        assert!(g.nodes.iter().all(|n| n.id < 0 || n.slot >= 0));
+        STYLES.par_iter().for_each(|s| {
+            let t = std::time::Instant::now();
+            let p = compute(&g, s, false, 1.0);
+            assert!(p.iter().flatten().all(|x| x.is_finite()), "{s}");
+            eprintln!("{s} {:?}", t.elapsed());
+        });
     }
     #[test]
     fn places_are_unique_and_stable() {

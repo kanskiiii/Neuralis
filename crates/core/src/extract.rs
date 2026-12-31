@@ -568,6 +568,10 @@ fn pdf(path: &Path) -> Res<String> {
 }
 
 pub fn extract(path: &Path, size: u64, max: u64) -> Doc {
+    extract_read(path, size, max, None)
+}
+/// `body` is the content of the file where it was already read.
+pub fn extract_read(path: &Path, size: u64, max: u64, body: Option<Vec<u8>>) -> Doc {
     let name = path
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
@@ -642,14 +646,20 @@ pub fn extract(path: &Path, size: u64, max: u64) -> Doc {
                 }
             }
             _ => {
-                let mut b = Vec::new();
-                let mut f = std::fs::File::open(path).ctx("Could not open")?.take(8192);
-                f.read_to_end(&mut b).ctx("Could not read")?;
-                // The beginning tells whether it is text at all. The rest of a film or an archive is not needed.
-                if decode(&b).is_some() {
-                    f.set_limit(max.saturating_sub(b.len() as u64));
-                    f.read_to_end(&mut b).ctx("Could not read")?;
-                }
+                let b = match body {
+                    Some(b) => b,
+                    None => {
+                        let mut b = Vec::new();
+                        let mut f = std::fs::File::open(path).ctx("Could not open")?.take(8192);
+                        f.read_to_end(&mut b).ctx("Could not read")?;
+                        // The beginning tells whether it is text at all. The rest of a film or an archive is not needed.
+                        if decode(&b).is_some() {
+                            f.set_limit(max.saturating_sub(b.len() as u64));
+                            f.read_to_end(&mut b).ctx("Could not read")?;
+                        }
+                        b
+                    }
+                };
                 if let Some((t, enc)) = decode(&b) {
                     if enc != "utf-8" {
                         d.meta.insert("encoding".into(), json!(enc));

@@ -2,6 +2,19 @@
 
 The part under a version number is shown in the app and on GitHub when that version is released.
 
+## 1.3.1
+
+Fixes an import that seemed to hang in very large folders, and makes them quick.
+
+- After you choose a folder, Neuralis only lists the files. Before, it opened and read every file that might already be in the vault, without showing how far it was
+- Files that are already in the vault with the same name, size and date are skipped at once and not read again
+- An import that was stopped half way is finished by "Scan all", or by importing the folder again. It goes on with the files that are missing
+- Scanning a folder, also at every start, no longer opens each file to see whether it changed
+- The progress also moves while files are skipped, and "Scan all" shows it when there is a lot to bring in
+- Copying and reading many small files is faster
+- Finding similar notes needs much less work
+- A vault with more than 60,000 documents could crash Neuralis when the brain was arranged again, also at the start. That is fixed
+
 ## 1.3.0
 
 Importing is fast and tells you what it does, and notes can do much more.

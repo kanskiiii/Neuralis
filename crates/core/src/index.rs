@@ -40,17 +40,16 @@ pub fn ms(t: std::io::Result<std::time::SystemTime>) -> Option<i64> {
         .ok()
         .map(|d| d.as_millis() as i64)
 }
-fn look(root: i64, base: &Path, path: &Path) -> Option<Found> {
-    let m = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+fn look(root: i64, base: &Path, path: &Path, m: &std::fs::Metadata) -> Found {
     let modified = ms(m.modified()).unwrap_or(0);
-    Some(Found {
+    Found {
         root,
         base: base.into(),
         path: path.into(),
         size: m.len() as i64,
         modified,
         created: ms(m.created()).unwrap_or(modified).min(modified),
-    })
+    }
 }
 pub fn ignore_list(app: &App) -> HashSet<String> {
     app.cfg
@@ -111,7 +110,10 @@ fn walk(app: &App, root: i64, base: &Path, from: &Path) -> (Vec<Found>, Vec<Stri
     });
     for e in it {
         match e {
-            Ok(e) if e.file_type().is_file() => out.extend(look(root, base, e.path())),
+            // The folder already told the size and dates, so the file is not opened for them.
+            Ok(e) if e.file_type().is_file() => {
+                out.extend(e.metadata().ok().map(|m| look(root, base, e.path(), &m)))
+            }
             Err(e) => errors.push(e.to_string()),
             _ => {}
         }
@@ -241,28 +243,43 @@ pub fn paths_in(
     let ignore = ignore_list(app);
     let (mut found, mut gone) = (vec![], vec![]);
     let mut seen = HashSet::new();
-    for p in list {
-        let Some((root, base)) = root_of(app, p) else {
+    let bases: Vec<(i64, PathBuf, bool)> = roots(app)?
+        .into_iter()
+        .map(|(id, p, _)| {
+            let here = p.is_dir();
+            (id, p, here)
+        })
+        .collect();
+    // An import can bring a hundred thousand files at once.
+    let metas: Vec<_> = list.par_iter().map(|p| std::fs::metadata(p).ok()).collect();
+    for (p, m) in list.iter().zip(metas) {
+        let Some((root, base, here)) = bases
+            .iter()
+            .filter(|r| p.starts_with(&r.1))
+            .max_by_key(|r| r.1.as_os_str().len())
+        else {
             continue;
         };
-        let inner = p.strip_prefix(&base).unwrap_or(p);
-        if !base.is_dir()
+        let root = *root;
+        let inner = p.strip_prefix(base).unwrap_or(p);
+        // Documents of a folder that cannot be reached now are not deleted ones.
+        if !here
             || inner
                 .components()
                 .any(|c| skipped(&c.as_os_str().to_string_lossy(), &ignore))
         {
             continue;
         }
-        if p.is_dir() {
+        if m.as_ref().is_some_and(|m| m.is_dir()) {
             found.extend(
-                walk(app, root, &base, p)
+                walk(app, root, base, p)
                     .0
                     .into_iter()
                     .filter(|f| seen.insert(f.path.clone())),
             );
-        } else if let Some(f) = look(root, &base, p) {
-            if seen.insert(f.path.clone()) {
-                found.push(f);
+        } else if let Some(m) = m.filter(|m| m.is_file()) {
+            if seen.insert(p.clone()) {
+                found.push(look(root, base, p, &m));
             }
         } else if !p.exists() {
             let s = path_str(p);
@@ -294,6 +311,32 @@ struct Ready {
     old: Option<(i64, String)>,
 }
 
+type Known = HashMap<String, (i64, i64, i64, String)>;
+fn read(f: Found, known: &Known, force: bool, max: u64) -> Ready {
+    // A small file is opened once, for its content and its text.
+    let body = (f.size <= 1 << 20)
+        .then(|| std::fs::read(&f.path).ok())
+        .flatten();
+    let hash = match &body {
+        Some(b) => hash_bytes(b),
+        None => hash_file(&f.path).unwrap_or_default(),
+    };
+    let old = known.get(&path_str(&f.path)).map(|k| (k.0, k.3.clone()));
+    let same = !force && !hash.is_empty() && old.as_ref().is_some_and(|o| o.1 == hash);
+    let doc = (!same).then(|| extract::extract_read(&f.path, f.size as u64, max, body));
+    let terms = doc
+        .as_ref()
+        .map(|d| extract::terms(&d.title, &d.tags, &d.text))
+        .unwrap_or_default();
+    Ready {
+        f,
+        hash,
+        doc,
+        terms,
+        old,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn apply(
     app: &Arc<App>,
@@ -305,7 +348,7 @@ fn apply(
     job: Option<&Task>,
 ) -> Res<Report> {
     let mut rep = Report::default();
-    let known: HashMap<String, (i64, i64, i64, String)> = {
+    let known: Known = {
         let db = app.db.r();
         let mut st = db
             .prepare_cached("SELECT path,id,size,modified,hash FROM files")
@@ -368,41 +411,39 @@ fn apply(
     let mut done = 0;
     let mut last = Instant::now();
     let mut pause = Duration::from_millis(900);
-    let mut it = todo.into_iter().peekable();
-    while it.peek().is_some() {
-        // Enough files to keep every core busy, but not so much text that memory fills up.
-        let (mut batch, mut bytes) = (vec![], 0);
-        while batch.len() < 384 && bytes < 96 << 20 {
-            let Some(f) = it.next() else { break };
-            bytes += f.size.min(max as i64);
-            batch.push(f);
-        }
-        let count = AtomicUsize::new(done);
-        let ready: Vec<Ready> = batch
-            .into_par_iter()
-            .filter_map(|f| {
-                let hash = hash_file(&f.path).unwrap_or_default();
-                let old = known.get(&path_str(&f.path)).map(|k| (k.0, k.3.clone()));
-                let same = !force && !hash.is_empty() && old.as_ref().is_some_and(|o| o.1 == hash);
-                let doc = (!same).then(|| extract::extract(&f.path, f.size as u64, max));
-                let terms = doc
-                    .as_ref()
-                    .map(|d| extract::terms(&d.title, &d.tags, &d.text))
-                    .unwrap_or_default();
-                if let Some(j) = job {
-                    let n = count.fetch_add(1, Ordering::Relaxed) + 1;
-                    let name = f.path.file_name().unwrap_or_default();
-                    j.at(n, &name.to_string_lossy(), None);
-                }
-                Some(Ready {
-                    f,
-                    hash,
-                    doc,
-                    terms,
-                    old,
+    // One thread reads ahead while this one writes.
+    let (send, ready) = mpsc::sync_channel::<Vec<Ready>>(1);
+    std::thread::scope(|scope| -> Res<()> {
+    let known = &known;
+    scope.spawn(move || {
+        let count = AtomicUsize::new(0);
+        let mut it = todo.into_iter().peekable();
+        while it.peek().is_some() {
+            // Enough files to keep every core busy, but not so much text that memory fills up.
+            let (mut batch, mut bytes) = (vec![], 0);
+            while batch.len() < 384 && bytes < 48 << 20 {
+                let Some(f) = it.next() else { break };
+                bytes += f.size.min(max as i64);
+                batch.push(f);
+            }
+            let read = batch
+                .into_par_iter()
+                .map(|f| {
+                    let r = read(f, known, force, max);
+                    if let Some(j) = job {
+                        let n = count.fetch_add(1, Ordering::Relaxed) + 1;
+                        let name = r.f.path.file_name().unwrap_or_default();
+                        j.at(n, &name.to_string_lossy(), None);
+                    }
+                    r
                 })
-            })
-            .collect();
+                .collect();
+            if send.send(read).is_err() {
+                return;
+            }
+        }
+    });
+    for ready in ready {
         let mut files = vec![];
         app.db.tx(|t| {
             for r in &ready {
@@ -509,6 +550,11 @@ fn apply(
             pause = (s.elapsed() * 9).max(Duration::from_millis(900));
             last = Instant::now();
         }
+    }
+    Ok(())
+    })?;
+    if all > 1000 {
+        let _ = app.db.w().execute_batch("PRAGMA shrink_memory");
     }
     // Whatever is still missing was deleted.
     let gone: Vec<i64> = gone.into_iter().filter(|g| !kept.contains(g)).collect();

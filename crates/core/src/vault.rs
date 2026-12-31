@@ -530,11 +530,31 @@ pub fn strip_unc(p: PathBuf) -> PathBuf {
     }
 }
 
-fn gather(paths: &[PathBuf], ignore: &HashSet<String>) -> (Vec<(PathBuf, PathBuf)>, Vec<String>) {
+struct Item {
+    path: PathBuf,
+    /// Where it goes, below the folder that was chosen.
+    rel: PathBuf,
+    size: i64,
+    time: i64,
+    when: Option<std::time::SystemTime>,
+}
+impl Item {
+    fn new(path: &Path, rel: PathBuf, m: &std::fs::Metadata) -> Item {
+        Item {
+            path: path.into(),
+            rel,
+            size: m.len() as i64,
+            time: index::ms(m.modified()).unwrap_or(0),
+            when: m.modified().ok(),
+        }
+    }
+}
+/// Lists files with their size and date. On Windows a folder already tells both, so no file is opened: with 200,000 files that takes seconds instead of minutes.
+fn gather(paths: &[PathBuf], ignore: &HashSet<String>) -> (Vec<Item>, Vec<String>) {
     let (mut out, mut skipped) = (vec![], vec![]);
     for p in paths {
-        if p.is_file() {
-            out.push((p.clone(), PathBuf::from(p.file_name().unwrap())));
+        if let Some(m) = p.metadata().ok().filter(|m| m.is_file()) {
+            out.push(Item::new(p, p.file_name().unwrap().into(), &m));
             continue;
         }
         let top = PathBuf::from(p.file_name().unwrap_or_default());
@@ -550,98 +570,55 @@ fn gather(paths: &[PathBuf], ignore: &HashSet<String>) -> (Vec<(PathBuf, PathBuf
             })
             .flatten()
         {
-            if e.file_type().is_file() {
-                out.push((
-                    e.path().into(),
-                    top.join(e.path().strip_prefix(p).unwrap_or(e.path())),
-                ));
+            if let Some(m) = e.metadata().ok().filter(|m| m.is_file()) {
+                let rel = top.join(e.path().strip_prefix(p).unwrap_or(e.path()));
+                out.push(Item::new(e.path(), rel, &m));
             }
         }
     }
     (out, skipped)
 }
 
-/// What an import would do, before anything happens.
+/// What an import would do, before anything happens. It opens no file, so it is quick in large folders as well.
 pub fn preview(app: &App, paths: &[PathBuf]) -> Res<Value> {
-    use rayon::prelude::*;
     let (files, skipped) = gather(paths, &index::ignore_list(app));
     let mut kinds = std::collections::BTreeMap::<&str, usize>::new();
-    let mut size = 0u64;
-    for (p, _) in &files {
+    let size: i64 = files.iter().map(|f| f.size).sum();
+    for f in &files {
         *kinds
             .entry(extract::kind_of(&extract::ext_of(
-                &p.file_name().unwrap_or_default().to_string_lossy(),
+                &f.path.file_name().unwrap_or_default().to_string_lossy(),
             )))
             .or_default() += 1;
-        size += p.metadata().map(|m| m.len()).unwrap_or(0);
     }
-    // Only files whose size already exists in the vault can be duplicates, so only those are read.
-    let sizes: HashSet<i64> = app
-        .db
-        .r()
-        .prepare("SELECT DISTINCT size FROM files WHERE size>0")
-        .ctx("db")?
-        .query_map([], |r| r.get(0))
-        .ctx("db")?
-        .flatten()
-        .collect();
-    let have: HashMap<String, String> = app
-        .db
-        .r()
-        .prepare("SELECT hash,path FROM files WHERE size>0")
-        .ctx("db")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-        .ctx("db")?
-        .flatten()
-        .collect();
-    let dup: Vec<Value> = files
-        .par_iter()
-        .filter(|(p, _)| {
-            p.metadata()
-                .is_ok_and(|m| sizes.contains(&(m.len() as i64)))
-        })
-        .filter_map(|(p, _)| {
-            let of = have.get(&hash_file(p).ok()?)?;
-            (*of != path_str(p)).then(|| json!({ "path": path_str(p), "of": of }))
-        })
-        .collect();
     let linked = paths
         .iter()
         .filter(|p| index::root_of(app, p).is_some())
         .count();
     Ok(
-        json!({ "files": files.len(), "size": size, "kinds": kinds, "duplicates": dup.len(), "duplicateList": dup.iter().take(200).collect::<Vec<_>>(), "ignored": skipped.iter().take(100).collect::<Vec<_>>(), "ignoredCount": skipped.len(),
-        "obsidian": paths.iter().any(|p| p.join(".obsidian").is_dir()), "folders": paths.iter().filter(|p| p.is_dir()).count(), "already": linked, "sample": files.iter().take(400).map(|f| path_str(&f.0)).collect::<Vec<_>>() }),
+        json!({ "files": files.len(), "size": size, "kinds": kinds, "ignored": skipped.iter().take(100).collect::<Vec<_>>(), "ignoredCount": skipped.len(),
+        "obsidian": paths.iter().any(|p| p.join(".obsidian").is_dir()), "folders": paths.iter().filter(|p| p.is_dir()).count(), "already": linked, "sample": files.iter().take(400).map(|f| path_str(&f.path)).collect::<Vec<_>>() }),
     )
 }
 
 pub fn copy_verified(from: &Path, to: &Path) -> Res<()> {
-    copy_checked(from, to, |_| {}).map(drop)
+    let when = from.metadata().and_then(|m| m.modified()).ok();
+    copy_checked(from, to, None, when, |_| {}).map(drop)
 }
-/// Copies, reads the copy back and compares it with what was read from the original. Returns the hash.
-fn copy_checked(from: &Path, to: &Path, step: impl Fn(u64)) -> Res<String> {
-    std::fs::create_dir_all(to.parent().unwrap()).ctx("Could not create the folder")?;
-    let hash = copy_hashed(from, to, step).map_err(|e| {
+fn copy_checked(
+    from: &Path,
+    to: &Path,
+    body: Option<&[u8]>,
+    when: Option<std::time::SystemTime>,
+    step: impl Fn(u64),
+) -> Res<String> {
+    copy_hashed(from, to, body, when, step).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
             format!("{} already exists", to.display())
         } else {
             format!("Could not copy {}: {e}", from.display())
         }
-    })?;
-    if hash != hash_file(to)? {
-        let _ = std::fs::remove_file(to);
-        return Err(format!(
-            "The copy of {} did not match the original, so it was discarded",
-            from.display()
-        ));
-    }
-    if let Ok(t) = from.metadata().and_then(|m| m.modified()) {
-        let _ = std::fs::File::options()
-            .write(true)
-            .open(to)
-            .and_then(|f| f.set_modified(t));
-    }
-    Ok(hash)
+    })
 }
 
 /// modes: `index` links folders where they are, `copy` duplicates into the vault, `move` relocates into the vault.
@@ -723,7 +700,7 @@ pub fn import(app: &Arc<App>, a: &Value) -> Res<Value> {
         let (files, _) = gather(&paths, &index::ignore_list(app));
         let files: Vec<_> = files
             .into_iter()
-            .filter(|f| only.as_ref().is_none_or(|o| o.contains(&path_str(&f.0))))
+            .filter(|f| only.as_ref().is_none_or(|o| o.contains(&path_str(&f.path))))
             .collect();
         let how = if mode == "move" { How::Move } else { How::Copy };
         let b = bring(app, &files, &dest, skip, how, &job)?;
@@ -770,7 +747,7 @@ enum Fate {
 /// Copies or moves files into the vault, several at a time, and remembers where each copy came from.
 fn bring(
     app: &Arc<App>,
-    files: &[(PathBuf, PathBuf)],
+    files: &[Item],
     dest: &Path,
     skip: bool,
     how: How,
@@ -788,51 +765,90 @@ fn bring(
         .ctx("db")?
         .flatten()
         .collect();
-    let sizes: Vec<i64> = files
-        .par_iter()
-        .map(|f| f.0.metadata().map(|m| m.len() as i64).unwrap_or(0))
-        .collect();
     // Only files of the same size can be the same, so only those are read before they are copied.
     let mut twins: HashMap<i64, u32> = HashMap::new();
     let mut have: HashSet<String> = HashSet::new();
+    // What the vault holds at the places these files go to: size, date and content.
+    let mut ours: HashMap<String, (i64, i64, String)> = HashMap::new();
     if skip {
         let db = app.db.r();
         let mut st = db
-            .prepare("SELECT hash,size FROM files WHERE size>0")
+            .prepare("SELECT hash,size,modified,path FROM files")
             .ctx("db")?;
         let mut q = st.query([]).ctx("db")?;
         while let Some(r) = q.next().ctx("db")? {
-            have.insert(r.get(0).ctx("db")?);
-            twins.insert(r.get(1).ctx("db")?, 1);
+            let (hash, size): (String, i64) = (r.get(0).ctx("db")?, r.get(1).ctx("db")?);
+            if size > 0 {
+                have.insert(hash.clone());
+                twins.insert(size, 1);
+            }
+            if !hash.is_empty() {
+                let time = r.get(2).ctx("db")?;
+                ours.insert(r.get(3).ctx("db")?, (size, time, hash));
+            }
         }
-        sizes
+        files
             .iter()
-            .for_each(|s| *twins.entry(*s).or_default() += 1);
+            .for_each(|f| *twins.entry(f.size).or_default() += 1);
+        let tops: HashSet<PathBuf> = files
+            .iter()
+            .filter_map(|f| Some(dest.join(f.rel.components().next()?)))
+            .collect();
+        let tops: Vec<PathBuf> = tops.into_iter().filter(|t| t.exists()).collect();
+        let there: HashMap<String, (i64, i64)> = gather(&tops, &HashSet::new())
+            .0
+            .iter()
+            .map(|f| (path_str(&f.path), (f.size, f.time)))
+            .collect();
+        ours.retain(|p, o| there.get(p) == Some(&(o.0, o.1)));
     }
     let have = Mutex::new(have);
     // Opening and checking a file takes about as long as copying one more megabyte.
-    const EACH: f64 = 1048576.0;
-    let total = (sizes.iter().sum::<i64>() as f64 + files.len() as f64 * EACH).max(1.0);
-    let (count, bytes) = (AtomicUsize::new(0), AtomicU64::new(0));
-    if how != How::Again {
+    const EACH: u64 = 1 << 20;
+    // The same place in the vault with the same size and date: a copy keeps the date of its original, so nothing has to be read.
+    let there = |f: &Item| -> Option<Copy> {
+        let at = path_str(&dest.join(&f.rel));
+        let o = ours
+            .get(&at)
+            .filter(|o| how != How::Move && (o.0, o.1) == (f.size, f.time))?;
+        Some((at, f.size, f.time, o.2.clone()))
+    };
+    let weight = |f: &Item| f.size as u64 + EACH;
+    let total: u64 = files
+        .iter()
+        .filter(|f| there(f).is_none())
+        .map(weight)
+        .sum();
+    let (count, work) = (AtomicUsize::new(0), AtomicU64::new(0));
+    // Looking again usually finds little. With a lot to bring, as after an import that was stopped, it shows how far it is.
+    let show = how != How::Again
+        || files
+            .iter()
+            .filter(|f| !known.contains_key(&path_str(&f.path)) && there(f).is_none())
+            .nth(40)
+            .is_some();
+    if show {
         job.step("copy", files.len(), "");
     }
-    let one = |from: &PathBuf, rel: &PathBuf| -> Res<Fate> {
+    let tell = |name: &str| {
+        let part = work.load(Ordering::Relaxed) as f64 / total.max(1) as f64;
+        job.at(count.load(Ordering::Relaxed), name, Some(part.min(1.0)));
+    };
+    let one = |f: &Item| -> Res<Fate> {
+        let (from, rel, size, time) = (&f.path, &f.rel, f.size, f.time);
         if inside(from, dest) {
             return Ok(Fate::Out);
         }
         let name = rel.file_name().unwrap_or_default().to_string_lossy();
         let src = path_str(from);
-        let m = from
-            .metadata()
-            .map_err(|e| format!("Could not copy {}: {e}", from.display()))?;
-        let (size, time) = (m.len() as i64, index::ms(m.modified()).unwrap_or(0));
         let old = known
             .get(&src)
             .filter(|_| how != How::Move && (skip || how == How::Again));
         // A copy that was deleted from the vault comes back only when someone imports the folder again.
         if old.is_some_and(|k| {
-            k.1 == size && k.2 == time && (how == How::Again || Path::new(&k.0).exists())
+            k.1 == size
+                && k.2 == time
+                && (how == How::Again || ours.contains_key(&k.0) || Path::new(&k.0).exists())
         }) {
             return Ok(Fate::Same(None));
         }
@@ -855,8 +871,19 @@ fn bring(
             }
         }
         let place = dest.join(rel);
+        if let Some(c) = there(f) {
+            return Ok(Fate::Same(Some(c)));
+        }
+        let mut body = None;
         if skip && size > 0 && twins.get(&size).is_some_and(|n| *n > 1) {
-            let hash = hash_file(from)?;
+            // Most files are small. Read once, they are compared and then written from memory.
+            let hash = if size <= 1 << 20 {
+                let b = std::fs::read(from)
+                    .map_err(|e| format!("Could not copy {}: {e}", from.display()))?;
+                hash_bytes(body.insert(b))
+            } else {
+                hash_file(from)?
+            };
             if !have.lock().insert(hash.clone()) {
                 let there = hash_file(&place).is_ok_and(|h| h == hash);
                 let at = if there { path_str(&place) } else { String::new() };
@@ -864,11 +891,9 @@ fn bring(
             }
         }
         let to = unique_path(&place);
-        let hash = copy_checked(from, &to, |n| {
-            let b = bytes.fetch_add(n, Ordering::Relaxed) + n;
-            let done = count.load(Ordering::Relaxed);
-            let part = (b as f64 + done as f64 * EACH) / total;
-            job.at(done, &name, Some(part.min(1.0)));
+        let hash = copy_checked(from, &to, body.as_deref(), f.when, |n| {
+            work.fetch_add(n, Ordering::Relaxed);
+            tell(&name);
         })?;
         if how == How::Move {
             std::fs::remove_file(from).ctx("Copied, but the original could not be removed")?;
@@ -876,38 +901,44 @@ fn bring(
         let note = (path_str(&to), size, time, hash);
         Ok(Fate::Made(to, note))
     };
-    // More at once does not make a disk faster, and leaves nothing for the rest of the computer.
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(std::thread::available_parallelism().map_or(4, |n| n.get().clamp(2, 8)))
-        .build()
-        .ctx("Could not start copying")?;
-    let done: Vec<Res<Fate>> = pool.install(|| {
-        files
-            .par_iter()
-            .with_max_len(1)
-            .zip(&sizes)
-            .map(|((from, rel), size)| {
-                let r = one(from, rel);
-                if !matches!(r, Ok(Fate::Made(..))) {
-                    bytes.fetch_add(*size as u64, Ordering::Relaxed);
-                }
-                count.fetch_add(1, Ordering::Relaxed);
-                r
-            })
-            .collect()
-    });
+    let each = |f| {
+        let r = one(f);
+        if matches!(r, Ok(Fate::Made(..))) {
+            work.fetch_add(EACH, Ordering::Relaxed);
+        } else if there(f).is_none() {
+            work.fetch_add(weight(f), Ordering::Relaxed);
+        }
+        count.fetch_add(1, Ordering::Relaxed);
+        if show {
+            tell(&f.rel.file_name().unwrap_or_default().to_string_lossy());
+        }
+        (f, r)
+    };
+    // Small files mostly wait for the virus scanner, so many go at once. Large ones keep the disk busy, and more would only slow each other down.
+    let (large, small): (Vec<&Item>, Vec<&Item>) = files.iter().partition(|f| f.size > 8 << 20);
+    let mut done: Vec<(&Item, Res<Fate>)> = vec![];
+    for (group, threads) in [(small, 32), (large, 4)] {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .ctx("Could not start copying")?;
+        done.extend(pool.install(|| {
+            let all = group.into_par_iter().with_max_len(1).map(each);
+            all.collect::<Vec<_>>()
+        }));
+    }
     let mut out = Brought::default();
     let mut notes: Vec<(String, Copy)> = vec![];
-    for ((from, _), r) in files.iter().zip(done) {
+    for (f, r) in done {
         match r {
             Ok(Fate::Out) => {}
             Ok(Fate::Same(n)) => {
                 out.same += 1;
-                notes.extend(n.map(|n| (path_str(from), n)));
+                notes.extend(n.map(|n| (path_str(&f.path), n)));
             }
             Ok(Fate::Made(p, n)) => {
                 out.made.push(p);
-                notes.push((path_str(from), n));
+                notes.push((path_str(&f.path), n));
             }
             Err(e) => out.failed.push(e),
         }

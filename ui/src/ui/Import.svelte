@@ -35,7 +35,7 @@
   const j = $derived(st.job)
   const o = $derived(st.outcome)
   const STEPS: Record<string, [string, string]> = { look: ['Look', 'Looking for files'], copy: ['Copy', 'Copying into the vault'], read: ['Read', 'Reading the contents'], connect: ['Connect', 'Finding connections'] }
-  const steps = $derived(['look', ...(/copy|move/.test(j?.job) ? ['copy'] : []), 'read', 'connect'])
+  const steps = $derived(['look', ...(/copy|move/.test(j?.job + j?.step) ? ['copy'] : []), 'read', 'connect'])
   /** How much is done. Copying counts bytes, because one film can be larger than a thousand notes. */
   const share = $derived(j?.part ?? (j?.total ? j.done / j.total : 0))
   /** Time left, once there is enough to tell. */
@@ -51,14 +51,14 @@
     <ol>{#each steps as s, i}{@const at = steps.indexOf(j.step)}<li class:past={i < at} class:now={i === at} aria-current={i === at ? 'step' : undefined}><span>{#if i < at}<Check size={12} strokeWidth={3} />{:else}{i + 1}{/if}</span>{STEPS[s][0]}</li>{/each}</ol>
     <p class="faint">You can go on working. The sidebar shows how far it is.</p>
   </div>
-  {:else if busy === 'look'}<div class="drop"><span class="spin"><LoaderCircle size={26} /></span><b>Looking through {paths.map(base).join(', ')}</b><span class="dim">Counting files and checking which ones you already have</span></div>
+  {:else if busy === 'look'}<div class="drop"><span class="spin"><LoaderCircle size={26} /></span><b>Looking through {paths.map(base).join(', ')}</b><span class="dim">Counting files</span></div>
   {:else if p}
     <div class="row hd"><b class="cut grow">{paths.map(base).join(', ')}</b><button class="ib sm" aria-label="Cancel" onclick={() => { p = null; paths = [] }}><X size={15} /></button></div>
     <p class="dim">{num(p.files)} files, {size(p.size)}{p.obsidian ? '. This is an Obsidian vault: its links, tags and frontmatter are understood.' : ''}</p>
     <div class="kinds">{#each Object.entries(p.kinds) as [k, n]}<span class="tag"><span class="dot" style:--c={kindColor(st.s.graph, k)}></span>{KIND_LABEL[k]} <b class="num">{num(n as number)}</b></span>{/each}</div>
     <div class="modes">{#each MODES as [k, I, n, d]}<button class:on={mode === k} disabled={k === 'index' && !p.folders && !p.already} onclick={() => (mode = k)}><I size={19} strokeWidth={1.7} /><b>{n}</b><span class="faint">{d}</span></button>{/each}</div>
     {#if mode === 'index'}<div class="row opt"><span class="grow">Watch these folders for changes</span><Toggle on={watch} label="Watch for changes" set={(v) => (watch = v)} /></div>
-    {:else}<div class="row opt"><span class="grow">Skip files the vault already has{#if p.duplicates}<span class="faint">{' '}({num(p.duplicates)} found)</span>{/if}</span><Toggle on={dup} label="Skip duplicates" set={(v) => (dup = v)} /></div>
+    {:else}<div class="row opt"><span class="grow">Skip files the vault already has</span><Toggle on={dup} label="Skip duplicates" set={(v) => (dup = v)} /></div>
       <div class="row opt"><span class="grow">Destination<br /><span class="faint sel">{dest || st.info.paths.imports}</span></span><button class="btn sm" onclick={async () => { const x = await pick({ folder: true, title: 'Choose a folder inside your vault', start: st.info.paths.vault }); if (x[0]) dest = x[0] }}><FolderOpen size={13} />Change</button></div>
       <details><summary>Choose individual files</summary><div class="scroll files">{#each p.sample as f}<label class="row"><input type="checkbox" checked={!only || only.has(f)} onchange={(e) => { const s = new Set<string>(only ?? p.sample); e.currentTarget.checked ? s.add(f) : s.delete(f); only = s }} /><span class="cut" title={f}>{f}</span></label>{/each}</div>{#if p.files > p.sample.length}<p class="faint">Only the first {p.sample.length} files are listed. Choosing individually imports just the ticked ones.</p>{/if}</details>{/if}
     {#if p.ignoredCount}<details><summary>{num(p.ignoredCount)} folders are left out by your ignore list</summary><div class="scroll files">{#each p.ignored as x}<div class="cut faint">{x}</div>{/each}</div><button class="btn sm" onclick={() => { st.settingsTab = 'indexing'; st.view = 'settings' }}>Change the ignore list</button></details>{/if}

@@ -62,7 +62,7 @@ fn open(db: &Path, index: &Path) -> Res<Connection> {
     let c = Connection::open(db).ctx("Could not open the database")?;
     c.execute("ATTACH DATABASE ?1 AS idx", [path_str(index)])
         .ctx("Could not open the search index")?;
-    c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA idx.journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=15000; PRAGMA cache_size=-32000; PRAGMA temp_store=MEMORY;")
+    c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA idx.journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=15000; PRAGMA cache_size=-32000; PRAGMA idx.cache_size=-16000; PRAGMA temp_store=MEMORY;")
         .ctx("Could not configure the database")?;
     c.set_prepared_statement_cache_capacity(128);
     Ok(c)
@@ -99,6 +99,9 @@ impl Db {
         }
         c.execute_batch(INDEX_SCHEMA)
             .ctx("Could not prepare the search index")?;
+        // A large import writes all over both files. With too little memory for them each document takes longer than the one before.
+        c.execute_batch("PRAGMA cache_size=-131072; PRAGMA idx.cache_size=-131072; PRAGMA wal_autocheckpoint=8000;")
+            .ctx("Could not configure the database")?;
         let readers = (0..3)
             .map(|_| open(db, index).map(Mutex::new))
             .collect::<Res<_>>()?;

@@ -90,7 +90,8 @@ pub struct Terms {
     ids: HashMap<String, u32>,
     pub words: Vec<String>,
     pub docs: HashMap<i64, Vec<(u32, f32)>>,
-    post: Vec<Vec<i64>>,
+    /// For every word, the documents that use it and its weight there.
+    post: Vec<Vec<(i64, f32)>>,
 }
 impl Terms {
     pub fn set(&mut self, file: i64, t: &[(String, f32)]) {
@@ -103,7 +104,7 @@ impl Terms {
                     self.post.push(vec![]);
                     self.words.len() as u32 - 1
                 });
-                self.post[i as usize].push(file);
+                self.post[i as usize].push((file, *s));
                 (i, *s)
             })
             .collect();
@@ -111,7 +112,7 @@ impl Terms {
     }
     pub fn remove(&mut self, file: i64) {
         for (t, _) in self.docs.remove(&file).unwrap_or_default() {
-            self.post[t as usize].retain(|&f| f != file);
+            self.post[t as usize].retain(|f| f.0 != file);
         }
     }
     fn idf(&self, t: u32) -> f32 {
@@ -134,13 +135,11 @@ impl Terms {
                 continue; // a word nearly every document uses says nothing about similarity
             }
             let i = self.idf(t);
-            for &f in p {
+            for &(f, there) in p {
                 if f != skip {
-                    if let Some(x) = self.docs[&f].iter().find(|x| x.0 == t) {
-                        let e = acc.entry(f).or_default();
-                        e.0 += w * x.1 * i * i;
-                        e.1 += 1;
-                    }
+                    let e = acc.entry(f).or_default();
+                    e.0 += w * there * i * i;
+                    e.1 += 1;
                 }
             }
         }

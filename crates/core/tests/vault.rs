@@ -195,9 +195,10 @@ fn import_modes_keep_originals_and_find_duplicates() {
         (Some(3), Some(1))
     );
     assert!(src.join("a/one.md").exists());
+    let r = t.ok("import.run", json!({ "paths": p, "mode": "copy" }));
     assert_eq!(
-        t.ok("import.preview", json!({ "paths": p }))["duplicates"],
-        4
+        (r["added"].as_i64(), r["duplicates"].as_i64()),
+        (Some(0), Some(4))
     );
     // Indexing in place changes nothing on disk; unknown formats still appear.
     let r = t.ok("import.run", json!({ "paths": p, "mode": "index" }));
@@ -267,6 +268,46 @@ fn scanning_brings_what_is_new_in_copied_folders() {
     t.ok("root.scan", json!({}));
     assert!(t.call("file.find", json!({ "key": "late.md" })).is_err());
     assert!(t.id("two.md") > 0);
+}
+
+/// Folders imported by a version that did not remember them are not read again, and are followed from then on.
+#[test]
+fn importing_what_is_already_there_reads_nothing() {
+    let t = T::new(false);
+    let src = t.dir.path().join("src");
+    for n in ["one.md", "two.md", "empty.md"] {
+        put(&src.join(n), if n == "empty.md" { "" } else { n });
+    }
+    let p = json!([src]);
+    let run = || {
+        let r = t.ok("import.run", json!({ "paths": p, "mode": "copy" }));
+        (r["added"].as_i64().unwrap(), r["duplicates"].as_i64().unwrap())
+    };
+    assert_eq!(run(), (3, 0));
+    t.ok("source.forget", json!({ "path": t.ok("overview", json!({}))["sources"][0]["path"] }));
+    assert_eq!(run(), (0, 3));
+    assert_eq!(t.ok("overview", json!({}))["sources"].as_array().unwrap().len(), 1);
+    // Same size, other words and another date: it has to come in.
+    t.ok("source.forget", json!({ "path": t.ok("overview", json!({}))["sources"][0]["path"] }));
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    put(&src.join("one.md"), "ONE.MD");
+    assert_eq!(run(), (1, 2));
+    assert!(t.id("one 2.md") > 0);
+}
+
+/// A connected folder that is away for a moment, such as a drive that was unplugged, keeps its documents.
+#[test]
+fn a_folder_inside_the_vault_that_is_away_keeps_its_documents() {
+    let t = T::new(false);
+    let sub = std::path::PathBuf::from(t.v("linked"));
+    put(&sub.join("kept.md"), "# Kept");
+    t.app.db.w().execute("INSERT INTO roots(path,name,kind,watch) VALUES(?1,'linked','linked',0)", [sub.to_str().unwrap()]).unwrap();
+    let id = t.app.db.w().last_insert_rowid();
+    t.ok("root.scan", json!({ "id": id }));
+    assert!(t.id("kept.md") > 0);
+    std::fs::rename(&sub, t.dir.path().join("away")).unwrap();
+    neuralis_core::index::paths(&t.app, &[sub.join("kept.md")], "watch").unwrap();
+    assert!(t.id("kept.md") > 0);
 }
 
 /// A note is found by its other names, in links and in search, and a link to a heading or block still is a link.
